@@ -5,8 +5,13 @@ CREATE TABLE IF NOT EXISTS users (
   id INT PRIMARY KEY AUTO_INCREMENT,
   name VARCHAR(100) NOT NULL,
   email VARCHAR(160) NOT NULL UNIQUE,
+  password_hash VARCHAR(255) NOT NULL DEFAULT '',
+  role ENUM('student', 'instructor', 'admin') NOT NULL DEFAULT 'student',
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
+
+ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash VARCHAR(255) NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS role ENUM('student', 'instructor', 'admin') NOT NULL DEFAULT 'student';
 
 CREATE TABLE IF NOT EXISTS subjects (
   id INT PRIMARY KEY AUTO_INCREMENT,
@@ -37,7 +42,6 @@ CREATE TABLE IF NOT EXISTS study_sessions (
   FOREIGN KEY (topic_id) REFERENCES topics(id) ON DELETE SET NULL
 );
 
-INSERT IGNORE INTO users (id, name, email) VALUES (1, 'Demo Learner', 'demo@learntrack.local');
 INSERT IGNORE INTO subjects (id, name, color, target_hours) VALUES
   (1, 'Web Technology', '#2563eb', 30), (2, 'Computer Networks', '#7c3aed', 20), (3, 'Database Systems', '#059669', 24);
 INSERT IGNORE INTO topics (id, subject_id, name, mastery) VALUES

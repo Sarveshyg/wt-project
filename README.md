@@ -20,4 +20,12 @@ An end-to-end Web Technology course project for tracking learning goals, study s
 5. Run `npm run dev`.
 6. Open `http://localhost:5173`.
 
-The API runs on `http://localhost:4000`. A demo learner is seeded by the schema.
+The API runs on `http://localhost:4000`. Create an account from the sign-in screen; learner data is protected by JWT authentication.
+
+## Authentication API
+
+- `POST /api/auth/register` — create a student account.
+- `POST /api/auth/login` — receive a two-hour bearer token.
+- `GET /api/auth/me` — retrieve the signed-in profile.
+
+Dashboard, subjects, and study-session endpoints require `Authorization: Bearer <token>`.
