@@ -6,8 +6,9 @@ import { pool } from './db.js';
 import { assertAuthConfig, createToken, hashPassword, verifyPassword } from './auth.js';
 import { requireAuth } from './middleware/auth.js';
 import { validateSession } from './validation.js';
+import { buildAnalyticsReport, normalizeRange, writeAnalyticsExport } from './analytics.js';
 
-export function createApp() {
+export function createApp({ database = pool } = {}) {
   assertAuthConfig();
   const app = express();
   app.disable('x-powered-by');
@@ -23,9 +24,9 @@ export function createApp() {
       const { name, email, password } = req.body;
       if (!name?.trim() || !/^\S+@\S+\.\S+$/.test(email || '') || typeof password !== 'string' || password.length < 8) return res.status(400).json({ error: 'Name, valid email, and password of at least 8 characters are required' });
       const normalizedEmail = email.trim().toLowerCase();
-      const [[existing]] = await pool.query('SELECT id FROM users WHERE email=?', [normalizedEmail]);
+      const [[existing]] = await database.query('SELECT id FROM users WHERE email=?', [normalizedEmail]);
       if (existing) return res.status(409).json({ error: 'An account with this email already exists' });
-      const [result] = await pool.query('INSERT INTO users (name, email, password_hash) VALUES (?, ?, ?)', [name.trim(), normalizedEmail, await hashPassword(password)]);
+      const [result] = await database.query('INSERT INTO users (name, email, password_hash) VALUES (?, ?, ?)', [name.trim(), normalizedEmail, await hashPassword(password)]);
       const user = { id: result.insertId, name: name.trim(), email: normalizedEmail, role: 'student' };
       res.status(201).json({ user, token: createToken(user) });
     } catch (error) { next(error); }
@@ -34,7 +35,7 @@ export function createApp() {
   app.post('/api/auth/login', async (req, res, next) => {
     try {
       const normalizedEmail = String(req.body.email || '').trim().toLowerCase();
-      const [[user]] = await pool.query('SELECT id, name, email, role, password_hash FROM users WHERE email=?', [normalizedEmail]);
+      const [[user]] = await database.query('SELECT id, name, email, role, password_hash FROM users WHERE email=?', [normalizedEmail]);
       if (!user || !(await verifyPassword(String(req.body.password || ''), user.password_hash))) return res.status(401).json({ error: 'Invalid email or password' });
       const safeUser = { id: user.id, name: user.name, email: user.email, role: user.role };
       res.json({ user: safeUser, token: createToken(safeUser) });
@@ -42,22 +43,22 @@ export function createApp() {
   });
 
   app.get('/api/auth/me', requireAuth, async (req, res, next) => {
-    try { const [[user]] = await pool.query('SELECT id, name, email, role, created_at FROM users WHERE id=?', [req.user.sub]); if (!user) return res.status(404).json({ error: 'User not found' }); res.json({ user }); }
+    try { const [[user]] = await database.query('SELECT id, name, email, role, created_at FROM users WHERE id=?', [req.user.sub]); if (!user) return res.status(404).json({ error: 'User not found' }); res.json({ user }); }
     catch (error) { next(error); }
   });
 
   app.get('/api/dashboard', requireAuth, async (req, res, next) => {
     try {
       const userId = req.user.sub;
-      const [subjects] = await pool.query(`SELECT s.*, COALESCE(SUM(ss.minutes), 0) minutes, ROUND(COALESCE(AVG(t.mastery), 0)) mastery FROM subjects s LEFT JOIN study_sessions ss ON ss.subject_id=s.id AND ss.user_id=? LEFT JOIN topics t ON t.subject_id=s.id GROUP BY s.id ORDER BY s.id`, [userId]);
-      const [[summary]] = await pool.query(`SELECT COALESCE(SUM(minutes),0) totalMinutes, COUNT(*) sessions, COALESCE(ROUND(AVG(minutes)),0) avgSession FROM study_sessions WHERE user_id=?`, [userId]);
-      const [recent] = await pool.query(`SELECT ss.*, s.name subject, t.name topic FROM study_sessions ss JOIN subjects s ON s.id=ss.subject_id LEFT JOIN topics t ON t.id=ss.topic_id WHERE ss.user_id=? ORDER BY studied_on DESC, ss.id DESC LIMIT 8`, [userId]);
+      const [subjects] = await database.query(`SELECT s.*, COALESCE(SUM(ss.minutes), 0) minutes, ROUND(COALESCE(AVG(t.mastery), 0)) mastery FROM subjects s LEFT JOIN study_sessions ss ON ss.subject_id=s.id AND ss.user_id=? LEFT JOIN topics t ON t.subject_id=s.id GROUP BY s.id ORDER BY s.id`, [userId]);
+      const [[summary]] = await database.query(`SELECT COALESCE(SUM(minutes),0) totalMinutes, COUNT(*) sessions, COALESCE(ROUND(AVG(minutes)),0) avgSession FROM study_sessions WHERE user_id=?`, [userId]);
+      const [recent] = await database.query(`SELECT ss.*, s.name subject, t.name topic FROM study_sessions ss JOIN subjects s ON s.id=ss.subject_id LEFT JOIN topics t ON t.id=ss.topic_id WHERE ss.user_id=? ORDER BY studied_on DESC, ss.id DESC LIMIT 8`, [userId]);
       res.json({ summary, subjects, recent });
     } catch (error) { next(error); }
   });
 
   app.get('/api/subjects', requireAuth, async (_req, res, next) => {
-    try { const [rows] = await pool.query('SELECT s.id, s.name, s.color, t.id topicId, t.name topic, t.mastery FROM subjects s LEFT JOIN topics t ON t.subject_id=s.id ORDER BY s.id, t.id'); res.json(rows); }
+    try { const [rows] = await database.query('SELECT s.id, s.name, s.color, t.id topicId, t.name topic, t.mastery FROM subjects s LEFT JOIN topics t ON t.subject_id=s.id ORDER BY s.id, t.id'); res.json(rows); }
     catch (error) { next(error); }
   });
 
@@ -66,10 +67,25 @@ export function createApp() {
       const { subjectId, topicId = null, minutes, notes = '', studiedOn } = req.body;
       const validation = validateSession({ subjectId, minutes, studiedOn });
       if (!validation.valid) return res.status(400).json({ error: validation.message });
-      const [result] = await pool.query('INSERT INTO study_sessions (user_id, subject_id, topic_id, minutes, notes, studied_on) VALUES (?, ?, ?, ?, ?, ?)', [req.user.sub, subjectId, topicId || null, minutes, String(notes).slice(0, 500), studiedOn]);
-      const [[session]] = await pool.query('SELECT * FROM study_sessions WHERE id=?', [result.insertId]);
+      const [result] = await database.query('INSERT INTO study_sessions (user_id, subject_id, topic_id, minutes, notes, studied_on) VALUES (?, ?, ?, ?, ?, ?)', [req.user.sub, subjectId, topicId || null, minutes, String(notes).slice(0, 500), studiedOn]);
+      const [[session]] = await database.query('SELECT * FROM study_sessions WHERE id=?', [result.insertId]);
       res.status(201).json(session);
     } catch (error) { next(error); }
+  });
+
+  app.get('/api/analytics/summary', requireAuth, async (req, res, next) => {
+    try { res.json(await buildAnalyticsReport(database, req.user.sub, req.query.range || 'all')); }
+    catch (error) { if (error.message.startsWith('range must be')) return res.status(400).json({ error: error.message }); next(error); }
+  });
+
+  app.get('/api/analytics/export', requireAuth, async (req, res, next) => {
+    try {
+      const format = String(req.query.format || 'json').toLowerCase();
+      if (!['csv', 'json'].includes(format)) return res.status(400).json({ error: 'format must be csv or json' });
+      const report = await buildAnalyticsReport(database, req.user.sub, req.query.range || 'all');
+      const file = await writeAnalyticsExport(report, req.user.sub, format);
+      res.download(file.filePath, file.fileName, (error) => { if (error && !res.headersSent) next(error); });
+    } catch (error) { if (error.message.startsWith('range must be')) return res.status(400).json({ error: error.message }); next(error); }
   });
 
   app.use((error, _req, res, _next) => { console.error(error); res.status(500).json({ error: 'Internal server error' }); });

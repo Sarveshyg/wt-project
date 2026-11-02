@@ -5,3 +5,5 @@ dist/
 !.env.example
 coverage/
 .DS_Store
+server/exports/*.csv
+server/exports/*.json
