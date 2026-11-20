@@ -1,0 +1,5 @@
+.table-wrap{overflow-x:auto}
+.table-wrap table{min-width:620px}
+.session-form input:invalid,.session-form select:invalid{border-color:#fb7185}
+@media(max-width:768px){main{padding:26px 18px}.analytics-toolbar{align-items:stretch;flex-direction:column}.analytics-toolbar label{width:100%}.export-actions{width:100%}.export-actions .outline{flex:1}.timer-card{align-items:flex-start;flex-direction:column;gap:14px}.timer-actions{justify-content:flex-start}.content-grid{gap:22px}}
+@media(max-width:620px){.form-row{grid-template-columns:1fr}.timer-actions button{flex:1}.table-wrap table{min-width:560px}}

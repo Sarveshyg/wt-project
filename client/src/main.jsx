@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import StudyTimer from './timer.jsx';
 import './styles.css';
+import './responsive.css';
 
 const API = 'http://localhost:4000/api';
 const formatHours = (minutes) => `${(Number(minutes || 0) / 60).toFixed(1)}h`;
