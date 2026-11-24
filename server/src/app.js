@@ -62,6 +62,45 @@ export function createApp({ database = pool } = {}) {
     catch (error) { next(error); }
   });
 
+  app.post('/api/subjects', requireAuth, async (req, res, next) => {
+    try {
+      const { name, color = '#2563eb', targetHours = 20 } = req.body;
+      if (!String(name || '').trim() || !/^#[0-9a-f]{6}$/i.test(color) || !Number.isFinite(Number(targetHours)) || Number(targetHours) < 0) return res.status(400).json({ error: 'name, six-digit color, and non-negative targetHours are required' });
+      const [result] = await database.query('INSERT INTO subjects (name, color, target_hours) VALUES (?, ?, ?)', [String(name).trim(), color, targetHours]);
+      const [[subject]] = await database.query('SELECT id, name, color, target_hours targetHours FROM subjects WHERE id=?', [result.insertId]);
+      res.status(201).json(subject);
+    } catch (error) { next(error); }
+  });
+
+  app.patch('/api/subjects/:id', requireAuth, async (req, res, next) => {
+    try {
+      const updates = [];
+      const values = [];
+      if (req.body.name !== undefined) { if (!String(req.body.name).trim()) return res.status(400).json({ error: 'name cannot be empty' }); updates.push('name=?'); values.push(String(req.body.name).trim()); }
+      if (req.body.color !== undefined) { if (!/^#[0-9a-f]{6}$/i.test(req.body.color)) return res.status(400).json({ error: 'color must be a six-digit hex value' }); updates.push('color=?'); values.push(req.body.color); }
+      if (req.body.targetHours !== undefined) { if (!Number.isFinite(Number(req.body.targetHours)) || Number(req.body.targetHours) < 0) return res.status(400).json({ error: 'targetHours must be non-negative' }); updates.push('target_hours=?'); values.push(req.body.targetHours); }
+      if (!updates.length) return res.status(400).json({ error: 'at least one subject field is required' });
+      values.push(req.params.id);
+      const [result] = await database.query(`UPDATE subjects SET ${updates.join(', ')} WHERE id=?`, values);
+      if (!result.affectedRows) return res.status(404).json({ error: 'Subject not found' });
+      const [[subject]] = await database.query('SELECT id, name, color, target_hours targetHours FROM subjects WHERE id=?', [req.params.id]);
+      res.json(subject);
+    } catch (error) { next(error); }
+  });
+
+  app.delete('/api/subjects/:id', requireAuth, async (req, res, next) => {
+    try { const [result] = await database.query('DELETE FROM subjects WHERE id=?', [req.params.id]); if (!result.affectedRows) return res.status(404).json({ error: 'Subject not found' }); res.status(204).end(); }
+    catch (error) { next(error); }
+  });
+
+  app.get('/api/sessions/recent', requireAuth, async (req, res, next) => {
+    try {
+      const limit = Math.min(100, Math.max(1, Number.parseInt(req.query.limit || '10', 10) || 10));
+      const [rows] = await database.query(`SELECT ss.*, s.name subject, t.name topic FROM study_sessions ss JOIN subjects s ON s.id=ss.subject_id LEFT JOIN topics t ON t.id=ss.topic_id WHERE ss.user_id=? ORDER BY studied_on DESC, ss.id DESC LIMIT ${limit}`, [req.user.sub]);
+      res.json(rows);
+    } catch (error) { next(error); }
+  });
+
   app.post('/api/sessions', requireAuth, async (req, res, next) => {
     try {
       const { subjectId, topicId = null, minutes, notes = '', studiedOn } = req.body;

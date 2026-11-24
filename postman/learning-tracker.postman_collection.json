@@ -1,0 +1,104 @@
+{
+  "info": {
+    "name": "Learning Tracker API",
+    "description": "Postman requests for the Personalized Learning Progress Tracker API.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:5000" },
+    { "key": "token", "value": "" },
+    { "key": "subjectId", "value": "1" },
+    { "key": "sessionId", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "Health",
+      "request": { "method": "GET", "url": { "raw": "{{baseUrl}}/api/health", "host": ["{{baseUrl}}"], "path": ["api", "health"] } }
+    },
+    {
+      "name": "Dashboard",
+      "request": { "method": "GET", "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }] }, "url": { "raw": "{{baseUrl}}/api/dashboard", "host": ["{{baseUrl}}"], "path": ["api", "dashboard"] } }
+    },
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "Register",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Postman Learner\",\n  \"email\": \"postman.learner@example.com\",\n  \"password\": \"Password123!\"\n}" },
+            "url": { "raw": "{{baseUrl}}/api/auth/register", "host": ["{{baseUrl}}"], "path": ["api", "auth", "register"] }
+          }
+        },
+        {
+          "name": "Login",
+          "event": [{ "listen": "test", "script": { "exec": ["pm.test('Login succeeds', function () {", "    pm.expect(pm.response.code).to.be.oneOf([200, 201]);", "});", "const data = pm.response.json();", "pm.collectionVariables.set('token', data.token);"] } }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"postman.learner@example.com\",\n  \"password\": \"Password123!\"\n}" },
+            "url": { "raw": "{{baseUrl}}/api/auth/login", "host": ["{{baseUrl}}"], "path": ["api", "auth", "login"] }
+          }
+        },
+        {
+          "name": "Current User",
+          "request": { "method": "GET", "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }] }, "url": { "raw": "{{baseUrl}}/api/auth/me", "host": ["{{baseUrl}}"], "path": ["api", "auth", "me"] } }
+        }
+      ]
+    },
+    {
+      "name": "Subjects & Topics",
+      "item": [
+        {
+          "name": "Get All Subjects and Topics",
+          "request": { "method": "GET", "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }] }, "url": { "raw": "{{baseUrl}}/api/subjects", "host": ["{{baseUrl}}"], "path": ["api", "subjects"] } }
+        },
+        {
+          "name": "Create Subject",
+          "event": [{ "listen": "test", "script": { "exec": ["const data = pm.response.json();", "pm.collectionVariables.set('subjectId', data.id);"] } }],
+          "request": { "method": "POST", "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }] }, "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"name\": \"Postman Practice\",\n  \"color\": \"#f97316\",\n  \"targetHours\": 12\n}" }, "url": { "raw": "{{baseUrl}}/api/subjects", "host": ["{{baseUrl}}"], "path": ["api", "subjects"] } }
+        },
+        {
+          "name": "Update Subject",
+          "request": { "method": "PATCH", "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }] }, "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"targetHours\": 16,\n  \"color\": \"#ea580c\"\n}" }, "url": { "raw": "{{baseUrl}}/api/subjects/{{subjectId}}", "host": ["{{baseUrl}}"], "path": ["api", "subjects", "{{subjectId}}"] } }
+        }
+      ]
+    },
+    {
+      "name": "Study Sessions",
+      "item": [
+        {
+          "name": "Log Study Session",
+          "event": [{ "listen": "test", "script": { "exec": ["const data = pm.response.json();", "pm.collectionVariables.set('sessionId', data.id);"] } }],
+          "request": { "method": "POST", "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }] }, "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"subjectId\": 1,\n  \"minutes\": 45,\n  \"studiedOn\": \"2026-12-10\",\n  \"notes\": \"Reviewed REST API design and Postman testing.\"\n}" }, "url": { "raw": "{{baseUrl}}/api/sessions", "host": ["{{baseUrl}}"], "path": ["api", "sessions"] } }
+        },
+        {
+          "name": "Fetch Recent Sessions",
+          "request": { "method": "GET", "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }] }, "url": { "raw": "{{baseUrl}}/api/sessions/recent?limit=10", "host": ["{{baseUrl}}"], "path": ["api", "sessions", "recent"], "query": [{ "key": "limit", "value": "10" }] } }
+        }
+      ]
+    },
+    {
+      "name": "Analytics & Export",
+      "item": [
+        {
+          "name": "Analytics Summary - 7 Days",
+          "request": { "method": "GET", "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }] }, "url": { "raw": "{{baseUrl}}/api/analytics/summary?range=7d", "host": ["{{baseUrl}}"], "path": ["api", "analytics", "summary"], "query": [{ "key": "range", "value": "7d" }] } }
+        },
+        {
+          "name": "Export CSV - 30 Days",
+          "request": { "method": "GET", "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }] }, "url": { "raw": "{{baseUrl}}/api/analytics/export?format=csv&range=30d", "host": ["{{baseUrl}}"], "path": ["api", "analytics", "export"], "query": [{ "key": "format", "value": "csv" }, { "key": "range", "value": "30d" }] } }
+        },
+        {
+          "name": "Export JSON - All Time",
+          "request": { "method": "GET", "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }] }, "url": { "raw": "{{baseUrl}}/api/analytics/export?format=json&range=all", "host": ["{{baseUrl}}"], "path": ["api", "analytics", "export"], "query": [{ "key": "format", "value": "json" }, { "key": "range", "value": "all" }] } }
+        }
+      ]
+    },
+    {
+      "name": "Delete Subject",
+      "request": { "method": "DELETE", "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }] }, "url": { "raw": "{{baseUrl}}/api/subjects/{{subjectId}}", "host": ["{{baseUrl}}"], "path": ["api", "subjects", "{{subjectId}}"] } }
+    }
+  ]
+}
