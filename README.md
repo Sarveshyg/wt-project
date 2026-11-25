@@ -133,7 +133,7 @@ The collection is stored at `postman/learning-tracker.postman_collection.json`.
 
 1. Open Postman.
 2. Select Import and choose `postman/learning-tracker.postman_collection.json`.
-3. Open the collection variables and set `baseUrl` to `http://localhost:4000` for this project’s default server port. The collection template defaults to `http://localhost:5000` and can be changed if the API is configured to use port 5000.
+3. Open the collection variables and confirm `baseUrl` is set to `http://localhost:4000`.
 4. Run Register once with a unique email.
 5. Run Login; its Postman test script saves the returned JWT into the collection `token` variable.
 6. Run the protected requests in order. Create Subject saves `subjectId`, and Log Study Session saves `sessionId`.
