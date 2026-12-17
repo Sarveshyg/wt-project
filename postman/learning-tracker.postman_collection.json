@@ -8,6 +8,7 @@
     { "key": "baseUrl", "value": "http://localhost:4000" },
     { "key": "token", "value": "" },
     { "key": "subjectId", "value": "1" },
+    { "key": "topicId", "value": "1" },
     { "key": "sessionId", "value": "" }
   ],
   "item": [
@@ -20,7 +21,7 @@
       "request": { "method": "GET", "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }] }, "url": { "raw": "{{baseUrl}}/api/dashboard", "host": ["{{baseUrl}}"], "path": ["api", "dashboard"] } }
     },
     {
-      "name": "Auth",
+      "name": "Auth & Profile",
       "item": [
         {
           "name": "Register",
@@ -44,6 +45,26 @@
         {
           "name": "Current User",
           "request": { "method": "GET", "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }] }, "url": { "raw": "{{baseUrl}}/api/auth/me", "host": ["{{baseUrl}}"], "path": ["api", "auth", "me"] } }
+        },
+        {
+          "name": "Update Profile",
+          "request": {
+            "method": "PATCH",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }] },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Postman Learner Updated\",\n  \"email\": \"postman.learner@example.com\"\n}" },
+            "url": { "raw": "{{baseUrl}}/api/auth/me", "host": ["{{baseUrl}}"], "path": ["api", "auth", "me"] }
+          }
+        },
+        {
+          "name": "Change Password",
+          "request": {
+            "method": "PATCH",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }] },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"currentPassword\": \"Password123!\",\n  \"newPassword\": \"NewPassword123!\"\n}" },
+            "url": { "raw": "{{baseUrl}}/api/auth/password", "host": ["{{baseUrl}}"], "path": ["api", "auth", "password"] }
+          }
         }
       ]
     },
@@ -62,6 +83,19 @@
         {
           "name": "Update Subject",
           "request": { "method": "PATCH", "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }] }, "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"targetHours\": 16,\n  \"color\": \"#ea580c\"\n}" }, "url": { "raw": "{{baseUrl}}/api/subjects/{{subjectId}}", "host": ["{{baseUrl}}"], "path": ["api", "subjects", "{{subjectId}}"] } }
+        },
+        {
+          "name": "Create Topic",
+          "event": [{ "listen": "test", "script": { "exec": ["const data = pm.response.json();", "pm.collectionVariables.set('topicId', data.id);"] } }],
+          "request": { "method": "POST", "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }] }, "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"name\": \"API Testing Fundamentals\",\n  \"mastery\": 30\n}" }, "url": { "raw": "{{baseUrl}}/api/subjects/{{subjectId}}/topics", "host": ["{{baseUrl}}"], "path": ["api", "subjects", "{{subjectId}}", "topics"] } }
+        },
+        {
+          "name": "Update Topic Mastery",
+          "request": { "method": "PATCH", "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }] }, "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"mastery\": 75\n}" }, "url": { "raw": "{{baseUrl}}/api/topics/{{topicId}}", "host": ["{{baseUrl}}"], "path": ["api", "topics", "{{topicId}}"] } }
+        },
+        {
+          "name": "Delete Topic",
+          "request": { "method": "DELETE", "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }] }, "url": { "raw": "{{baseUrl}}/api/topics/{{topicId}}", "host": ["{{baseUrl}}"], "path": ["api", "topics", "{{topicId}}"] } }
         }
       ]
     },
@@ -74,8 +108,20 @@
           "request": { "method": "POST", "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }] }, "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"subjectId\": 1,\n  \"minutes\": 45,\n  \"studiedOn\": \"2026-12-10\",\n  \"notes\": \"Reviewed REST API design and Postman testing.\"\n}" }, "url": { "raw": "{{baseUrl}}/api/sessions", "host": ["{{baseUrl}}"], "path": ["api", "sessions"] } }
         },
         {
+          "name": "Search & Paginate Sessions",
+          "request": { "method": "GET", "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }] }, "url": { "raw": "{{baseUrl}}/api/sessions?page=1&limit=12", "host": ["{{baseUrl}}"], "path": ["api", "sessions"], "query": [{ "key": "page", "value": "1" }, { "key": "limit", "value": "12" }] } }
+        },
+        {
           "name": "Fetch Recent Sessions",
           "request": { "method": "GET", "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }] }, "url": { "raw": "{{baseUrl}}/api/sessions/recent?limit=10", "host": ["{{baseUrl}}"], "path": ["api", "sessions", "recent"], "query": [{ "key": "limit", "value": "10" }] } }
+        },
+        {
+          "name": "Update Study Session",
+          "request": { "method": "PATCH", "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }] }, "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"subjectId\": 1,\n  \"minutes\": 60,\n  \"studiedOn\": \"2026-12-10\",\n  \"notes\": \"Updated session notes.\"\n}" }, "url": { "raw": "{{baseUrl}}/api/sessions/{{sessionId}}", "host": ["{{baseUrl}}"], "path": ["api", "sessions", "{{sessionId}}"] } }
+        },
+        {
+          "name": "Delete Study Session",
+          "request": { "method": "DELETE", "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }] }, "url": { "raw": "{{baseUrl}}/api/sessions/{{sessionId}}", "host": ["{{baseUrl}}"], "path": ["api", "sessions", "{{sessionId}}"] } }
         }
       ]
     },
