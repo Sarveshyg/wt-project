@@ -1,28 +1,20 @@
 # Personalized Learning Progress Tracker & Analytics Platform
 
-An end-to-end CS3215 Web Technology project for planning, recording, assessing, and analyzing learner progress.
+An end-to-end full-stack **TypeScript** (React + Express + MySQL) application for planning, recording, assessing, and analyzing learner progress.
 
 ## Feature set
 
-- JWT-based registration, login, and protected learner data
-- Responsive React dashboard with HTML5 forms and Bootstrap styling
-- Live study session timer with Start, Pause, Reset, and Use Duration actions
-- Study-session logging with subject, topic, date, duration, and notes
-- Subject mastery tracking with target hours and completion percentages
-- Analytics filters for the last 7 days, last 30 days, and all time
-- Active study streak and total study-hours analytics
-- Downloadable CSV and JSON progress reports
-- REST APIs for authentication, dashboard data, subjects, topics, sessions, analytics, and exports
-- Postman collection for API testing
-
-## CS3215 syllabus mapping
-
-| Unit | Syllabus area | Project implementation |
-| --- | --- | --- |
-| I | HTML5, CSS3, Bootstrap, JSON | Semantic dashboard layout, responsive CSS, Bootstrap utilities, JSON API payloads |
-| II | JavaScript, forms, DOM/events, Postman | React state/events, timer controls, HTML5 validation, Postman collection and scripts |
-| V | React components, JSX, state, props, forms | Auth screen, dashboard, timer, session form, analytics controls, reusable stat and form components |
-| VI | Node.js, NPM, Express, file system | Express REST API, middleware, JWT auth, MySQL access, `fs`/`path` report export |
+- **Authentication & Profile**: JWT-based registration, login, session expiry handling, profile editing (`name`, `email`), and password updates
+- **Per-User Curriculum**: Isolated per-learner subjects and topics with starter curriculum seeding on registration
+- **Subjects, Topics & Mastery**: Full CRUD for subjects (with color tags and target hours) and topics (with interactive `0–100%` mastery tracking)
+- **Focus Timer**: Drift-free timestamp-based timer with `localStorage` persistence, Stopwatch & Countdown/Pomodoro modes (`25m`, `50m`, `5m`), tab title countdown, and completion chime
+- **Study Sessions & History**: Session logging, editing, deletion, search, subject/date-range filtering, and pagination
+- **Analytics & Insights**: Daily study trend charts, 12-week consistency heatmap, category focus breakdown, smart subject recommendations with target ETA, active & longest study streaks, printable report, and CSV/JSON exports
+- **Weekly Study Planner & Daily Goals**: 7-day study block scheduler with Planned vs. Actual tracking and customizable daily study targets
+- **Flashcards & Active Recall**: Per-topic Q&A flashcard decks with flip-card self-assessment that updates topic mastery
+- **Subject Workspace & Backups**: Syllabus milestones with due dates, categorized resource links, and full JSON account backup/restore
+- **Gamification**: XP, learner levels, and 6 achievement badges
+- **Power-User UX**: Light/Dark/System theme switcher, Command Palette (`Ctrl+K` / `Cmd+K`), keyboard shortcuts (`?`), and browser timer notifications
 
 ## Prerequisites
 
@@ -60,33 +52,33 @@ CLIENT_ORIGIN=http://localhost:5173
 
 Do not commit `server/.env`.
 
-## MySQL schema import
+## MySQL schema setup
 
-Using MySQL Workbench:
-
-1. Connect to the local MySQL server.
-2. Open `server/sql/schema.sql`.
-3. Execute the complete file.
-
-Using the MySQL command-line client from the repository root:
+For a fresh database, execute `server/sql/schema.sql`:
 
 ```powershell
 mysql -u root -p -e "source C:/absolute/path/to/server/sql/schema.sql"
 ```
 
-The schema creates the `learning_tracker` database and seeds subjects and topics. Register a learner account through the application after the schema is imported.
+If upgrading an earlier database without `subjects.user_id`, run `server/sql/migrations/001_user_subjects.sql`. Registering a new learner account automatically seeds starter subjects and topics for that user.
 
 ## Run the application
 
-Start the React client and Express API together:
+Start the TypeScript React client and Express API together:
 
 ```powershell
 npm run dev
 ```
 
-Open the client at `http://localhost:5173`. The API listens at `http://localhost:4000` by default, and its health endpoint is `http://localhost:4000/api/health`.
+Open the client at `http://localhost:5173` (Vite proxies `/api` requests to `http://localhost:4000`).
 
 ## Verification commands
+
+Run TypeScript typechecking across both workspaces:
+
+```powershell
+npm run typecheck
+```
 
 Run the server test suite:
 
@@ -94,16 +86,10 @@ Run the server test suite:
 npm test
 ```
 
-Build the React client:
+Build both server and client:
 
 ```powershell
 npm run build
-```
-
-Check whitespace errors before committing:
-
-```powershell
-git diff --check
 ```
 
 ## REST API overview
@@ -113,31 +99,34 @@ All routes except health, registration, and login require `Authorization: Bearer
 | Method | Endpoint | Purpose |
 | --- | --- | --- |
 | GET | `/api/health` | API health check |
-| POST | `/api/auth/register` | Create a learner account |
+| POST | `/api/auth/register` | Create a learner account and seed starter curriculum |
 | POST | `/api/auth/login` | Authenticate and receive a JWT |
 | GET | `/api/auth/me` | Get the authenticated profile |
+| PATCH | `/api/auth/me` | Update profile name and email |
+| PATCH | `/api/auth/password` | Change account password |
 | GET | `/api/dashboard` | Get dashboard summary, subjects, and recent activity |
-| GET | `/api/subjects` | Get subjects with topics |
+| GET | `/api/subjects` | Get user subjects with nested topics and mastery |
 | POST | `/api/subjects` | Create a subject |
 | PATCH | `/api/subjects/:id` | Update a subject |
 | DELETE | `/api/subjects/:id` | Delete a subject |
-| POST | `/api/sessions` | Log a study session |
+| POST | `/api/subjects/:id/topics` | Add a topic to a subject |
+| PATCH | `/api/topics/:id` | Update topic name or mastery (`0–100`) |
+| DELETE | `/api/topics/:id` | Delete a topic |
+| GET | `/api/sessions` | Search, filter, and paginate study sessions |
 | GET | `/api/sessions/recent` | Get recent sessions |
-| GET | `/api/analytics/summary?range=7d` | Get filtered analytics |
-| GET | `/api/analytics/export?format=csv&range=30d` | Download a CSV report |
-| GET | `/api/analytics/export?format=json&range=all` | Download a JSON report |
+| POST | `/api/sessions` | Log a study session |
+| PATCH | `/api/sessions/:id` | Update a study session |
+| DELETE | `/api/sessions/:id` | Delete a study session |
+| GET | `/api/analytics/summary?range=7d\|30d\|all` | Get totals, streaks, daily series, heatmap, recommendations, and breakdown |
+| GET | `/api/analytics/export?format=csv\|json&range=...` | Download a CSV or JSON report |
+| PATCH | `/api/auth/goal` | Update daily study goal (minutes) |
+| GET / POST / PATCH / DELETE | `/api/planner` | Manage weekly study blocks |
+| GET / POST / PATCH / DELETE | `/api/topics/:id/flashcards` & `/api/flashcards/:id` | Manage topic flashcards |
+| POST | `/api/topics/:id/review` | Submit flashcard review & update topic mastery |
+| GET / POST / PATCH / DELETE | `/api/subjects/:id/details`, `/milestones`, `/resources` | Manage subject milestones and resource links |
+| GET / POST | `/api/account/backup`, `/api/account/restore` | Export or import workspace JSON backup |
+| GET | `/api/achievements` | Get learner XP, level, and achievement badges |
 
 ## Postman API testing
 
-The collection is stored at `postman/learning-tracker.postman_collection.json`.
-
-1. Open Postman.
-2. Select Import and choose `postman/learning-tracker.postman_collection.json`.
-3. Open the collection variables and confirm `baseUrl` is set to `http://localhost:4000`.
-4. Run Register once with a unique email.
-5. Run Login; its Postman test script saves the returned JWT into the collection `token` variable.
-6. Run the protected requests in order. Create Subject saves `subjectId`, and Log Study Session saves `sessionId`.
-7. Run the analytics and export requests to inspect filtered reports.
-8. Run Delete Subject last because it removes the subject and its dependent topics and sessions through the MySQL foreign-key cascade.
-
-The collection includes health, dashboard, authentication, subject/topic CRUD, study sessions, analytics, and CSV/JSON export requests.
+Import `postman/learning-tracker.postman_collection.json` into Postman, confirm `baseUrl` is `http://localhost:4000`, and run **Register** followed by **Login** to populate the collection `token` variable.
