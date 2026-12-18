@@ -1,0 +1,17 @@
+-- Migration 007: Study notes table
+USE learning_tracker;
+
+CREATE TABLE IF NOT EXISTS study_notes (
+  id INT PRIMARY KEY AUTO_INCREMENT,
+  user_id INT NOT NULL,
+  subject_id INT NULL,
+  topic_id INT NULL,
+  title VARCHAR(180) NOT NULL,
+  content TEXT NOT NULL,
+  pinned BOOLEAN NOT NULL DEFAULT FALSE,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+  FOREIGN KEY (subject_id) REFERENCES subjects(id) ON DELETE SET NULL,
+  FOREIGN KEY (topic_id) REFERENCES topics(id) ON DELETE SET NULL
+);
