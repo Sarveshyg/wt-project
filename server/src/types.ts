@@ -49,6 +49,12 @@ export interface SubjectRecommendation {
   etaDays: number | null;
 }
 
+export interface WeekComparison {
+  thisWeekMinutes: number;
+  lastWeekMinutes: number;
+  deltaMinutes: number;
+}
+
 export interface AnalyticsReport {
   range: AnalyticsRange;
   totalHours: number;
@@ -58,6 +64,7 @@ export interface AnalyticsReport {
   heatmap: DailySeriesPoint[];
   categoryBreakdown: CategoryBreakdownItem[];
   recommendations: SubjectRecommendation[];
+  weekComparison: WeekComparison;
   subjectBreakdown: SubjectBreakdownItem[];
 }
 

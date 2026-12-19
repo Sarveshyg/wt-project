@@ -208,6 +208,16 @@ export async function buildAnalyticsReport(
   const periodDays = days !== null ? days + 1 : Math.max(1, dailySeries.length);
   const dailyPaceHours = totalHours / periodDays;
 
+  const refMs = Date.parse(`${referenceDate}T00:00:00Z`);
+  let thisWeekMinutes = 0;
+  let lastWeekMinutes = 0;
+  for (const row of sessions) {
+    if (!row.studiedOn || row.minutes === null || row.minutes === undefined) continue;
+    const diff = Math.round((refMs - Date.parse(`${dateKey(row.studiedOn)}T00:00:00Z`)) / 86400000);
+    if (diff >= 0 && diff <= 6) thisWeekMinutes += Number(row.minutes);
+    else if (diff >= 7 && diff <= 13) lastWeekMinutes += Number(row.minutes);
+  }
+
   return {
     range: selectedRange,
     totalHours,
@@ -217,6 +227,11 @@ export async function buildAnalyticsReport(
     heatmap: buildFixedWindowSeries(sessions, 84, referenceDate),
     categoryBreakdown: buildCategoryBreakdown(sessions),
     recommendations: buildRecommendations(subjectBreakdown, dailyPaceHours),
+    weekComparison: {
+      thisWeekMinutes,
+      lastWeekMinutes,
+      deltaMinutes: thisWeekMinutes - lastWeekMinutes,
+    },
     subjectBreakdown,
   };
 }
