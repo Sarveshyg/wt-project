@@ -13,7 +13,22 @@ interface PersistedTimerState {
 }
 
 const STORAGE_KEY = 'learntrack_timer_v1';
-const PRESETS = [25, 50, 5];
+const PRESETS_KEY = 'learntrack_timer_presets_v1';
+const DEFAULT_PRESETS = [25, 50, 5];
+
+function loadPresets(): number[] {
+  try {
+    const raw = localStorage.getItem(PRESETS_KEY);
+    if (!raw) return DEFAULT_PRESETS;
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed) && parsed.length === 3 && parsed.every((n) => Number.isInteger(n) && n >= 1 && n <= 180)) {
+      return parsed;
+    }
+  } catch {
+    // Ignore storage errors.
+  }
+  return DEFAULT_PRESETS;
+}
 
 function loadTimerState(): PersistedTimerState {
   try {
@@ -68,6 +83,9 @@ interface StudyTimerProps {
 export function StudyTimer({ onUseDuration }: StudyTimerProps) {
   const { showToast } = useToast();
   const [state, setState] = useState<PersistedTimerState>(loadTimerState);
+  const [presets, setPresets] = useState<number[]>(loadPresets);
+  const [editingPresets, setEditingPresets] = useState(false);
+  const [breakReady, setBreakReady] = useState(false);
   const [now, setNow] = useState(() => Date.now());
 
   const running = state.startedAt !== null;
@@ -113,6 +131,9 @@ export function StudyTimer({ onUseDuration }: StudyTimerProps) {
         accumulatedMs: targetSeconds * 1000,
         startedAt: null,
       }));
+      if (state.presetMinutes !== presets[2]) {
+        setBreakReady(true);
+      }
       playCompletionChime();
       showToast(`${state.presetMinutes}-minute timer complete!`, 'success');
       if ('Notification' in window && Notification.permission === 'granted') {
@@ -121,7 +142,26 @@ export function StudyTimer({ onUseDuration }: StudyTimerProps) {
         });
       }
     }
-  }, [running, state.mode, state.presetMinutes, remainingSeconds, targetSeconds, showToast]);
+  }, [running, state.mode, state.presetMinutes, remainingSeconds, targetSeconds, presets, showToast]);
+
+  function startBreak() {
+    const breakMins = presets[2] || 5;
+    const currentNow = Date.now();
+    setNow(currentNow);
+    setBreakReady(false);
+    setState({ mode: 'pomodoro', presetMinutes: breakMins, accumulatedMs: 0, startedAt: currentNow });
+  }
+
+  function saveCustomPreset(index: number, value: number) {
+    const clamped = Math.min(180, Math.max(1, Math.round(value || 5)));
+    const next = presets.map((p, i) => (i === index ? clamped : p));
+    setPresets(next);
+    try {
+      localStorage.setItem(PRESETS_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore storage errors.
+    }
+  }
 
   function toggleRun() {
     if (!running && state.mode === 'pomodoro' && 'Notification' in window && Notification.permission === 'default') {
@@ -232,26 +272,70 @@ export function StudyTimer({ onUseDuration }: StudyTimerProps) {
       </div>
 
       {state.mode === 'pomodoro' && (
-        <div style={{ display: 'flex', gap: 6 }}>
-          {PRESETS.map((preset) => (
+        <div style={{ display: 'grid', gap: 8 }}>
+          <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+            {presets.map((preset, idx) => (
+              <button
+                key={`${idx}-${preset}`}
+                type="button"
+                onClick={() => {
+                  setBreakReady(false);
+                  selectPreset(preset);
+                }}
+                style={{
+                  flex: 1,
+                  border: '1px solid var(--primary-border)',
+                  borderRadius: 6,
+                  padding: '4px 6px',
+                  fontSize: 11.5,
+                  fontWeight: 600,
+                  background: state.presetMinutes === preset ? '#dbeafe' : 'rgba(255,255,255,0.75)',
+                  color: 'var(--primary-hover)',
+                }}
+              >
+                {idx === 2 ? `${preset}m Break` : `${preset}m`}
+              </button>
+            ))}
             <button
-              key={preset}
               type="button"
-              onClick={() => selectPreset(preset)}
+              onClick={() => setEditingPresets((e) => !e)}
               style={{
-                flex: 1,
-                border: '1px solid var(--primary-border)',
+                border: '1px solid var(--border)',
                 borderRadius: 6,
-                padding: '4px 6px',
-                fontSize: 11.5,
+                padding: '4px 7px',
+                fontSize: 11,
                 fontWeight: 600,
-                background: state.presetMinutes === preset ? '#dbeafe' : 'rgba(255,255,255,0.75)',
-                color: 'var(--primary-hover)',
+                background: 'var(--bg-surface)',
+                color: 'var(--text-secondary)',
               }}
             >
-              {preset}m
+              {editingPresets ? 'Done' : 'Edit'}
             </button>
-          ))}
+          </div>
+
+          {editingPresets && (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
+              {presets.map((preset, idx) => (
+                <input
+                  key={idx}
+                  type="number"
+                  min={1}
+                  max={180}
+                  value={preset}
+                  onChange={(e) => saveCustomPreset(idx, Number(e.target.value))}
+                  aria-label={`Preset ${idx + 1} minutes`}
+                  className="input"
+                  style={{ padding: '4px 6px', fontSize: 12 }}
+                />
+              ))}
+            </div>
+          )}
+
+          {breakReady && (
+            <Button size="sm" variant="secondary" onClick={startBreak}>
+              Start {presets[2] || 5}m Break
+            </Button>
+          )}
         </div>
       )}
     </section>
