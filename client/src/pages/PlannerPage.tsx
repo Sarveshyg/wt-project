@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Calendar, CheckCircle2, ChevronLeft, ChevronRight, PlayCircle, Plus, Trash2 } from 'lucide-react';
+import { Calendar, CalendarClock, CheckCircle2, ChevronLeft, ChevronRight, PlayCircle, Plus, Trash2 } from 'lucide-react';
 import { request } from '../api/client.ts';
-import type { PlanStatus, StudyPlan, SubjectWithTopics, WeeklyPlannerData } from '../types.ts';
+import type { ExamItem, PlanStatus, StudyPlan, SubjectWithTopics, WeeklyPlannerData } from '../types.ts';
+import { ExamModal } from '../components/ExamModal.tsx';
 import { PlanModal } from '../components/PlanModal.tsx';
 import { Badge } from '../components/ui/Badge.tsx';
 import { Button } from '../components/ui/Button.tsx';
@@ -39,16 +40,20 @@ export function PlannerPage({ onStartPlannedSession }: PlannerPageProps) {
   const [error, setError] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const [modalDate, setModalDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [exams, setExams] = useState<ExamItem[]>([]);
+  const [examModalOpen, setExamModalOpen] = useState(false);
 
   async function load() {
     try {
       setError('');
-      const [planner, subjectList] = await Promise.all([
+      const [planner, subjectList, examList] = await Promise.all([
         request<WeeklyPlannerData>(`/planner?weekStart=${weekStart}`),
         subjects.length ? Promise.resolve(subjects) : request<SubjectWithTopics[]>('/subjects'),
+        request<ExamItem[]>('/exams'),
       ]);
       setData(planner);
-      if (!subjects.length) setSubjects(subjectList);
+      if (!subjects.length) setSubjects(subjectList.filter((s) => !s.isArchived));
+      setExams(examList);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Unable to load weekly planner');
     } finally {
@@ -301,11 +306,88 @@ export function PlannerPage({ onStartPlannedSession }: PlannerPageProps) {
         </div>
       )}
 
+      <div style={{ marginTop: 28 }}>
+        <div className="section-header">
+          <div>
+            <span className="eyebrow">Assessments</span>
+            <h2>Upcoming Exams &amp; Readiness</h2>
+          </div>
+          <Button variant="secondary" size="sm" onClick={() => setExamModalOpen(true)}>
+            <Plus size={14} />
+            Add exam
+          </Button>
+        </div>
+
+        {exams.length ? (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: 14 }}>
+            {exams.map((exam) => (
+              <Card key={exam.id} padded>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <CalendarClock size={16} color={exam.subjectColor || '#2563eb'} />
+                    <div>
+                      <b style={{ fontSize: 14 }}>{exam.title}</b>
+                      <small style={{ display: 'block', color: 'var(--text-muted)', fontSize: 11.5 }}>
+                        {exam.subject} · {exam.examDate}
+                      </small>
+                    </div>
+                  </div>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    onClick={async () => {
+                      await request(`/exams/${exam.id}`, { method: 'DELETE' });
+                      showToast('Exam removed', 'success');
+                      load();
+                    }}
+                    aria-label="Delete exam"
+                  >
+                    <Trash2 size={14} color="var(--text-muted)" />
+                  </Button>
+                </div>
+
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 12, fontSize: 12 }}>
+                  <Badge tone={exam.daysRemaining <= 3 ? 'warning' : 'primary'}>
+                    {exam.daysRemaining < 0
+                      ? 'Past'
+                      : exam.daysRemaining === 0
+                        ? 'Today'
+                        : `${exam.daysRemaining} days left`}
+                  </Badge>
+                  <span style={{ color: 'var(--text-secondary)' }}>
+                    Readiness: <strong>{exam.readiness}%</strong>
+                  </span>
+                </div>
+                <div className="progress-track" style={{ marginTop: 8 }}>
+                  <i
+                    className="progress-fill"
+                    style={{ width: `${exam.readiness}%`, background: exam.subjectColor || '#2563eb' }}
+                  />
+                </div>
+              </Card>
+            ))}
+          </div>
+        ) : (
+          <Card padded>
+            <p style={{ fontSize: 13, color: 'var(--text-muted)' }}>
+              No exams scheduled yet. Add an exam date to track countdowns and readiness scores.
+            </p>
+          </Card>
+        )}
+      </div>
+
       <PlanModal
         open={modalOpen}
         defaultDate={modalDate}
         subjects={subjects}
         onClose={() => setModalOpen(false)}
+        onSaved={load}
+      />
+
+      <ExamModal
+        open={examModalOpen}
+        subjects={subjects}
+        onClose={() => setExamModalOpen(false)}
         onSaved={load}
       />
     </>

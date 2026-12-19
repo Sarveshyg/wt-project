@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowRight, BookOpen, Download, MoreHorizontal, Plus, Sparkles } from 'lucide-react';
+import { ArrowRight, BookOpen, CalendarClock, Download, MoreHorizontal, Plus, Sparkles } from 'lucide-react';
 import { downloadFile, request } from '../api/client.ts';
-import type { AnalyticsRange, AnalyticsReport, AppView, DashboardData, SubjectWithTopics, User } from '../types.ts';
+import type { AnalyticsRange, AnalyticsReport, AppView, DashboardData, ExamItem, SubjectWithTopics, User } from '../types.ts';
 import { StudyTimer } from '../components/StudyTimer.tsx';
 import { SessionForm } from '../components/SessionForm.tsx';
 import { SubjectModal } from '../components/SubjectModal.tsx';
+import { Badge } from '../components/ui/Badge.tsx';
 import { Button } from '../components/ui/Button.tsx';
 import { Card } from '../components/ui/Card.tsx';
 import { EmptyState } from '../components/ui/EmptyState.tsx';
@@ -50,18 +51,21 @@ export function OverviewPage({ user, preselectedSubjectId, onNavigate, onLogout 
   const [durationMinutes, setDurationMinutes] = useState<number | null>(null);
   const [subjectModalOpen, setSubjectModalOpen] = useState(false);
   const [editingSubject, setEditingSubject] = useState<SubjectWithTopics | null>(null);
+  const [exams, setExams] = useState<ExamItem[]>([]);
 
   async function load() {
     try {
       setError('');
-      const [dashboard, report, subjects] = await Promise.all([
+      const [dashboard, report, subjects, examList] = await Promise.all([
         request<DashboardData>('/dashboard'),
         request<AnalyticsReport>(`/analytics/summary?range=${range}`),
         request<SubjectWithTopics[]>('/subjects'),
+        request<ExamItem[]>('/exams'),
       ]);
       setData(dashboard);
       setAnalytics(report);
-      setSubjectList(subjects);
+      setSubjectList(subjects.filter((s) => !s.isArchived));
+      setExams(examList.filter((e) => e.daysRemaining >= 0).slice(0, 3));
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Unable to load dashboard');
     } finally {
@@ -181,6 +185,45 @@ export function OverviewPage({ user, preselectedSubjectId, onNavigate, onLogout 
 
       <div className="content-grid">
         <section>
+          {exams.length > 0 && (
+            <div style={{ marginBottom: 26 }}>
+              <div className="section-header">
+                <div>
+                  <span className="eyebrow">Deadlines</span>
+                  <h2>Upcoming exams</h2>
+                </div>
+                <Button variant="ghost" size="sm" onClick={() => onNavigate('planner')}>
+                  Manage exams
+                  <ArrowRight size={14} />
+                </Button>
+              </div>
+              <div className="subject-grid">
+                {exams.map((exam) => (
+                  <Card key={exam.id} padded>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <CalendarClock size={16} color={exam.subjectColor || '#2563eb'} />
+                        <b style={{ fontSize: 14 }}>{exam.title}</b>
+                      </div>
+                      <Badge tone={exam.daysRemaining <= 3 ? 'warning' : 'primary'}>
+                        {exam.daysRemaining === 0 ? 'Today' : `${exam.daysRemaining}d left`}
+                      </Badge>
+                    </div>
+                    <small style={{ display: 'block', color: 'var(--text-muted)', marginTop: 4 }}>
+                      {exam.subject} · {exam.examDate}
+                    </small>
+                    <div className="progress-label" style={{ marginTop: 12 }}>
+                      <span>Readiness</span>
+                      <span className="tabular-nums">{exam.readiness}%</span>
+                    </div>
+                    <div className="progress-track">
+                      <i className="progress-fill" style={{ width: `${exam.readiness}%`, background: exam.subjectColor || '#2563eb' }} />
+                    </div>
+                  </Card>
+                ))}
+              </div>
+            </div>
+          )}
           <div className="section-header">
             <div>
               <span className="eyebrow">Your curriculum</span>
