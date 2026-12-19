@@ -9,6 +9,8 @@ import { requireAuth } from './middleware/auth.js';
 import { validateSession } from './validation.js';
 import { buildAnalyticsReport, writeAnalyticsExport } from './analytics.js';
 import { computeAchievements } from './achievements.js';
+import { computeWeeklyQuests } from './quests.js';
+import { computeSm2, type RecallRating } from './spacedRepetition.js';
 import { seedStarterCurriculum } from './seed.js';
 import type { AuthUser, DatabaseClient, UserRole } from './types.js';
 
@@ -146,7 +148,7 @@ export function createApp({ database = pool }: { database?: DatabaseClient } = {
     try {
       const userId = req.user!.sub;
       const [subjects] = await database.query(
-        `SELECT s.*, COALESCE(SUM(ss.minutes), 0) minutes, ROUND(COALESCE(AVG(t.mastery), 0)) mastery FROM subjects s LEFT JOIN study_sessions ss ON ss.subject_id=s.id AND ss.user_id=? LEFT JOIN topics t ON t.subject_id=s.id WHERE s.user_id=? GROUP BY s.id ORDER BY s.id`,
+        `SELECT s.*, COALESCE(SUM(ss.minutes), 0) minutes, ROUND(COALESCE(AVG(t.mastery), 0)) mastery FROM subjects s LEFT JOIN study_sessions ss ON ss.subject_id=s.id AND ss.user_id=? LEFT JOIN topics t ON t.subject_id=s.id WHERE s.user_id=? AND s.is_archived = FALSE GROUP BY s.id ORDER BY s.id`,
         [userId, userId],
       );
       const [[summary]] = await database.query(
@@ -183,12 +185,12 @@ export function createApp({ database = pool }: { database?: DatabaseClient } = {
     try {
       const userId = req.user!.sub;
       const [subjectRows] = await database.query(
-        `SELECT s.id, s.name, s.color, s.target_hours targetHours, COALESCE(SUM(ss.minutes), 0) loggedMinutes
+        `SELECT s.id, s.name, s.color, s.target_hours targetHours, s.is_archived isArchived, COALESCE(SUM(ss.minutes), 0) loggedMinutes
          FROM subjects s
          LEFT JOIN study_sessions ss ON ss.subject_id=s.id AND ss.user_id=?
          WHERE s.user_id=?
          GROUP BY s.id
-         ORDER BY s.id`,
+         ORDER BY s.is_archived ASC, s.id ASC`,
         [userId, userId],
       );
       const [topicRows] = await database.query(
@@ -213,7 +215,14 @@ export function createApp({ database = pool }: { database?: DatabaseClient } = {
       }
 
       const subjects = (
-        subjectRows as { id: number; name: string; color: string; targetHours: number | string; loggedMinutes: number | string }[]
+        subjectRows as {
+          id: number;
+          name: string;
+          color: string;
+          targetHours: number | string;
+          isArchived?: boolean | number;
+          loggedMinutes: number | string;
+        }[]
       ).map((subject) => {
         const topics = topicsBySubject.get(subject.id) || [];
         const mastery = topics.length
@@ -224,6 +233,7 @@ export function createApp({ database = pool }: { database?: DatabaseClient } = {
           name: subject.name,
           color: subject.color,
           targetHours: Number(subject.targetHours || 0),
+          isArchived: Boolean(subject.isArchived),
           loggedMinutes: Number(subject.loggedMinutes || 0),
           mastery,
           topics,
@@ -288,6 +298,10 @@ export function createApp({ database = pool }: { database?: DatabaseClient } = {
         updates.push('target_hours=?');
         values.push(req.body.targetHours);
       }
+      if (req.body.archived !== undefined) {
+        updates.push('is_archived=?');
+        values.push(Boolean(req.body.archived));
+      }
       if (!updates.length) return res.status(400).json({ error: 'at least one subject field is required' });
       values.push(req.params.id, req.user!.sub);
       const [result] = await database.query(
@@ -296,7 +310,7 @@ export function createApp({ database = pool }: { database?: DatabaseClient } = {
       );
       if (!result.affectedRows) return res.status(404).json({ error: 'Subject not found' });
       const [[subject]] = await database.query(
-        'SELECT id, name, color, target_hours targetHours FROM subjects WHERE id=? AND user_id=?',
+        'SELECT id, name, color, target_hours targetHours, is_archived isArchived FROM subjects WHERE id=? AND user_id=?',
         [req.params.id, req.user!.sub],
       );
       res.json(subject);
@@ -544,6 +558,10 @@ export function createApp({ database = pool }: { database?: DatabaseClient } = {
         conditions.push('ss.category=?');
         values.push(String(req.query.category));
       }
+      if (req.query.minFocus) {
+        conditions.push('ss.focus_rating >= ?');
+        values.push(Number(req.query.minFocus));
+      }
       if (req.query.from) {
         conditions.push('ss.studied_on >= ?');
         values.push(String(req.query.from).slice(0, 10));
@@ -558,6 +576,13 @@ export function createApp({ database = pool }: { database?: DatabaseClient } = {
         values.push(search, search, search);
       }
 
+      const sortMap: Record<string, string> = {
+        date_desc: 'ss.studied_on DESC, ss.id DESC',
+        date_asc: 'ss.studied_on ASC, ss.id ASC',
+        minutes_desc: 'ss.minutes DESC, ss.studied_on DESC',
+      };
+      const orderBy = sortMap[String(req.query.sort || 'date_desc')] || sortMap.date_desc;
+
       const whereClause = conditions.join(' AND ');
       const [[countRow]] = await database.query(
         `SELECT COUNT(*) total FROM study_sessions ss JOIN subjects s ON s.id=ss.subject_id LEFT JOIN topics t ON t.id=ss.topic_id WHERE ${whereClause}`,
@@ -571,7 +596,7 @@ export function createApp({ database = pool }: { database?: DatabaseClient } = {
          JOIN subjects s ON s.id=ss.subject_id
          LEFT JOIN topics t ON t.id=ss.topic_id
          WHERE ${whereClause}
-         ORDER BY ss.studied_on DESC, ss.id DESC
+         ORDER BY ${orderBy}
          LIMIT ${limit} OFFSET ${offset}`,
         values,
       );
@@ -1218,6 +1243,558 @@ export function createApp({ database = pool }: { database?: DatabaseClient } = {
       }
 
       res.status(201).json({ importedSubjects, importedTopics, importedSessions });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get('/api/exams', requireAuth, async (req, res, next) => {
+    try {
+      const userId = req.user!.sub;
+      const [rows] = await database.query(
+        `SELECT
+           e.id,
+           e.subject_id subjectId,
+           e.title,
+           DATE_FORMAT(e.exam_date, '%Y-%m-%d') examDate,
+           e.weight_percent weightPercent,
+           e.target_score targetScore,
+           s.name subject,
+           s.color subjectColor,
+           s.target_hours targetHours,
+           COALESCE((SELECT AVG(t.mastery) FROM topics t WHERE t.subject_id=s.id), 0) avgMastery,
+           COALESCE((SELECT SUM(ss.minutes) FROM study_sessions ss WHERE ss.subject_id=s.id AND ss.user_id=?), 0) loggedMinutes,
+           COALESCE((SELECT COUNT(*) FROM subject_milestones sm WHERE sm.subject_id=s.id AND sm.user_id=?), 0) totalMilestones,
+           COALESCE((SELECT SUM(CASE WHEN sm.completed THEN 1 ELSE 0 END) FROM subject_milestones sm WHERE sm.subject_id=s.id AND sm.user_id=?), 0) doneMilestones
+         FROM exams e
+         JOIN subjects s ON s.id=e.subject_id
+         WHERE e.user_id=?
+         ORDER BY e.exam_date ASC, e.id ASC`,
+        [userId, userId, userId, userId],
+      );
+
+      const todayMs = Date.parse(`${new Date().toISOString().slice(0, 10)}T00:00:00Z`);
+      const items = (rows as any[]).map((row) => {
+        const examMs = Date.parse(`${row.examDate}T00:00:00Z`);
+        const daysRemaining = Math.round((examMs - todayMs) / 86400000);
+        const masteryScore = Number(row.avgMastery || 0);
+        const hoursRatio =
+          Number(row.targetHours || 0) > 0
+            ? Math.min(100, (Number(row.loggedMinutes || 0) / 60 / Number(row.targetHours)) * 100)
+            : 100;
+        const milestoneScore =
+          Number(row.totalMilestones || 0) > 0
+            ? (Number(row.doneMilestones || 0) / Number(row.totalMilestones)) * 100
+            : masteryScore;
+        const readiness = Math.round(masteryScore * 0.4 + hoursRatio * 0.3 + milestoneScore * 0.3);
+
+        return {
+          id: row.id,
+          subjectId: row.subjectId,
+          title: row.title,
+          examDate: row.examDate,
+          weightPercent: Number(row.weightPercent || 100),
+          targetScore: Number(row.targetScore || 80),
+          subject: row.subject,
+          subjectColor: row.subjectColor,
+          daysRemaining,
+          readiness: Math.min(100, Math.max(0, readiness)),
+        };
+      });
+
+      res.json(items);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post('/api/exams', requireAuth, async (req, res, next) => {
+    try {
+      const { subjectId, title, examDate, weightPercent = 100, targetScore = 80 } = req.body as {
+        subjectId?: number | string;
+        title?: string;
+        examDate?: string;
+        weightPercent?: number | string;
+        targetScore?: number | string;
+      };
+      const weight = Number(weightPercent);
+      const target = Number(targetScore);
+      if (
+        !Number.isInteger(Number(subjectId)) ||
+        Number(subjectId) < 1 ||
+        !String(title || '').trim() ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(String(examDate || '')) ||
+        !Number.isInteger(weight) ||
+        weight < 1 ||
+        weight > 100 ||
+        !Number.isInteger(target) ||
+        target < 1 ||
+        target > 100
+      ) {
+        return res.status(400).json({ error: 'Valid subjectId, title, examDate, weightPercent (1-100), and targetScore (1-100) are required' });
+      }
+      const [[ownedSubject]] = await database.query('SELECT id FROM subjects WHERE id=? AND user_id=?', [
+        subjectId,
+        req.user!.sub,
+      ]);
+      if (!ownedSubject) return res.status(404).json({ error: 'Subject not found' });
+
+      const [result] = await database.query(
+        'INSERT INTO exams (user_id, subject_id, title, exam_date, weight_percent, target_score) VALUES (?, ?, ?, ?, ?, ?)',
+        [req.user!.sub, Number(subjectId), String(title).trim().slice(0, 180), examDate, weight, target],
+      );
+      const [[exam]] = await database.query(
+        "SELECT id, subject_id subjectId, title, DATE_FORMAT(exam_date, '%Y-%m-%d') examDate, weight_percent weightPercent, target_score targetScore FROM exams WHERE id=?",
+        [result.insertId],
+      );
+      res.status(201).json(exam);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.delete('/api/exams/:id', requireAuth, async (req, res, next) => {
+    try {
+      const [result] = await database.query('DELETE FROM exams WHERE id=? AND user_id=?', [
+        req.params.id,
+        req.user!.sub,
+      ]);
+      if (!result.affectedRows) return res.status(404).json({ error: 'Exam not found' });
+      res.status(204).end();
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get('/api/notes', requireAuth, async (req, res, next) => {
+    try {
+      const conditions = ['n.user_id=?'];
+      const values: unknown[] = [req.user!.sub];
+      if (req.query.subjectId) {
+        conditions.push('n.subject_id=?');
+        values.push(Number(req.query.subjectId));
+      }
+      if (req.query.topicId) {
+        conditions.push('n.topic_id=?');
+        values.push(Number(req.query.topicId));
+      }
+      if (req.query.q) {
+        const search = `%${String(req.query.q).trim()}%`;
+        conditions.push('(n.title LIKE ? OR n.content LIKE ?)');
+        values.push(search, search);
+      }
+
+      const [rows] = await database.query(
+        `SELECT n.id, n.subject_id subjectId, n.topic_id topicId, n.title, n.content, n.pinned, n.updated_at updatedAt,
+                s.name subject, s.color subjectColor, t.name topic
+         FROM study_notes n
+         LEFT JOIN subjects s ON s.id=n.subject_id
+         LEFT JOIN topics t ON t.id=n.topic_id
+         WHERE ${conditions.join(' AND ')}
+         ORDER BY n.pinned DESC, n.updated_at DESC, n.id DESC`,
+        values,
+      );
+      res.json(rows);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post('/api/notes', requireAuth, async (req, res, next) => {
+    try {
+      const { subjectId = null, topicId = null, title, content = '', pinned = false } = req.body as {
+        subjectId?: number | string | null;
+        topicId?: number | string | null;
+        title?: string;
+        content?: string;
+        pinned?: boolean;
+      };
+      if (!String(title || '').trim()) return res.status(400).json({ error: 'Note title is required' });
+
+      if (subjectId) {
+        const [[ownedSubject]] = await database.query('SELECT id FROM subjects WHERE id=? AND user_id=?', [
+          subjectId,
+          req.user!.sub,
+        ]);
+        if (!ownedSubject) return res.status(404).json({ error: 'Subject not found' });
+      }
+
+      const [result] = await database.query(
+        'INSERT INTO study_notes (user_id, subject_id, topic_id, title, content, pinned) VALUES (?, ?, ?, ?, ?, ?)',
+        [
+          req.user!.sub,
+          subjectId ? Number(subjectId) : null,
+          topicId ? Number(topicId) : null,
+          String(title).trim().slice(0, 180),
+          String(content),
+          Boolean(pinned),
+        ],
+      );
+      const [[note]] = await database.query(
+        `SELECT n.id, n.subject_id subjectId, n.topic_id topicId, n.title, n.content, n.pinned, n.updated_at updatedAt,
+                s.name subject, s.color subjectColor, t.name topic
+         FROM study_notes n
+         LEFT JOIN subjects s ON s.id=n.subject_id
+         LEFT JOIN topics t ON t.id=n.topic_id
+         WHERE n.id=?`,
+        [result.insertId],
+      );
+      res.status(201).json(note);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.patch('/api/notes/:id', requireAuth, async (req, res, next) => {
+    try {
+      const updates: string[] = [];
+      const values: unknown[] = [];
+      if (req.body.title !== undefined) {
+        if (!String(req.body.title).trim()) return res.status(400).json({ error: 'Note title cannot be empty' });
+        updates.push('title=?');
+        values.push(String(req.body.title).trim().slice(0, 180));
+      }
+      if (req.body.content !== undefined) {
+        updates.push('content=?');
+        values.push(String(req.body.content));
+      }
+      if (req.body.subjectId !== undefined) {
+        updates.push('subject_id=?');
+        values.push(req.body.subjectId ? Number(req.body.subjectId) : null);
+      }
+      if (req.body.topicId !== undefined) {
+        updates.push('topic_id=?');
+        values.push(req.body.topicId ? Number(req.body.topicId) : null);
+      }
+      if (req.body.pinned !== undefined) {
+        updates.push('pinned=?');
+        values.push(Boolean(req.body.pinned));
+      }
+      if (!updates.length) return res.status(400).json({ error: 'At least one note field is required' });
+
+      values.push(req.params.id, req.user!.sub);
+      const [result] = await database.query(
+        `UPDATE study_notes SET ${updates.join(', ')} WHERE id=? AND user_id=?`,
+        values,
+      );
+      if (!result.affectedRows) return res.status(404).json({ error: 'Note not found' });
+
+      const [[note]] = await database.query(
+        `SELECT n.id, n.subject_id subjectId, n.topic_id topicId, n.title, n.content, n.pinned, n.updated_at updatedAt,
+                s.name subject, s.color subjectColor, t.name topic
+         FROM study_notes n
+         LEFT JOIN subjects s ON s.id=n.subject_id
+         LEFT JOIN topics t ON t.id=n.topic_id
+         WHERE n.id=?`,
+        [req.params.id],
+      );
+      res.json(note);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.delete('/api/notes/:id', requireAuth, async (req, res, next) => {
+    try {
+      const [result] = await database.query('DELETE FROM study_notes WHERE id=? AND user_id=?', [
+        req.params.id,
+        req.user!.sub,
+      ]);
+      if (!result.affectedRows) return res.status(404).json({ error: 'Note not found' });
+      res.status(204).end();
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get('/api/flashcards/due', requireAuth, async (req, res, next) => {
+    try {
+      const [cards] = await database.query(
+        `SELECT f.id, f.topic_id topicId, f.question, f.answer, f.confidence,
+                f.interval_days intervalDays, f.repetitions,
+                t.name topic, s.name subject, s.color subjectColor
+         FROM flashcards f
+         JOIN topics t ON t.id=f.topic_id
+         JOIN subjects s ON s.id=t.subject_id
+         WHERE f.user_id=? AND (f.next_review_at IS NULL OR f.next_review_at <= CURRENT_TIMESTAMP)
+         ORDER BY f.next_review_at ASC, f.id ASC
+         LIMIT 50`,
+        [req.user!.sub],
+      );
+      res.json(cards);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post('/api/flashcards/:id/rate', requireAuth, async (req, res, next) => {
+    try {
+      const rating = String(req.body?.rating || '') as RecallRating;
+      if (!['again', 'hard', 'good', 'easy'].includes(rating)) {
+        return res.status(400).json({ error: 'rating must be again, hard, good, or easy' });
+      }
+      const [[card]] = await database.query(
+        'SELECT id, interval_days intervalDays, ease_factor easeFactor, repetitions FROM flashcards WHERE id=? AND user_id=?',
+        [req.params.id, req.user!.sub],
+      );
+      if (!card) return res.status(404).json({ error: 'Flashcard not found' });
+
+      const nextState = computeSm2(
+        {
+          intervalDays: Number(card.intervalDays || 0),
+          easeFactor: Number(card.easeFactor || 2.5),
+          repetitions: Number(card.repetitions || 0),
+        },
+        rating,
+      );
+
+      await database.query(
+        'UPDATE flashcards SET interval_days=?, ease_factor=?, repetitions=?, confidence=?, last_reviewed_at=CURRENT_TIMESTAMP, next_review_at=? WHERE id=? AND user_id=?',
+        [
+          nextState.intervalDays,
+          nextState.easeFactor,
+          nextState.repetitions,
+          nextState.confidence,
+          nextState.nextReviewAt,
+          card.id,
+          req.user!.sub,
+        ],
+      );
+
+      res.json({
+        id: card.id,
+        intervalDays: nextState.intervalDays,
+        easeFactor: nextState.easeFactor,
+        repetitions: nextState.repetitions,
+        confidence: nextState.confidence,
+        nextReviewAt: nextState.nextReviewAt.toISOString(),
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get('/api/groups', requireAuth, async (req, res, next) => {
+    try {
+      const userId = req.user!.sub;
+      const [rows] = await database.query(
+        `SELECT g.id, g.name, g.description, g.invite_code inviteCode, g.owner_id ownerId,
+                m.share_stats shareStats,
+                (SELECT COUNT(*) FROM study_group_members gm WHERE gm.group_id=g.id) memberCount
+         FROM study_groups g
+         JOIN study_group_members m ON m.group_id=g.id AND m.user_id=?
+         ORDER BY g.id DESC`,
+        [userId],
+      );
+      res.json(
+        (rows as any[]).map((r) => ({
+          ...r,
+          shareStats: Boolean(r.shareStats),
+          isOwner: Number(r.ownerId) === userId,
+          memberCount: Number(r.memberCount || 1),
+        })),
+      );
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post('/api/groups', requireAuth, async (req, res, next) => {
+    try {
+      const { name, description = '' } = req.body as { name?: string; description?: string };
+      if (!String(name || '').trim()) return res.status(400).json({ error: 'Group name is required' });
+
+      const inviteCode = Math.random().toString(36).slice(2, 10).toUpperCase().padEnd(8, 'A');
+      const [result] = await database.query(
+        'INSERT INTO study_groups (name, description, invite_code, owner_id) VALUES (?, ?, ?, ?)',
+        [String(name).trim().slice(0, 120), String(description).trim().slice(0, 300), inviteCode, req.user!.sub],
+      );
+      await database.query(
+        'INSERT INTO study_group_members (group_id, user_id, share_stats) VALUES (?, ?, TRUE)',
+        [result.insertId, req.user!.sub],
+      );
+      res.status(201).json({
+        id: result.insertId,
+        name: String(name).trim().slice(0, 120),
+        description: String(description).trim().slice(0, 300),
+        inviteCode,
+        ownerId: req.user!.sub,
+        isOwner: true,
+        shareStats: true,
+        memberCount: 1,
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post('/api/groups/join', requireAuth, async (req, res, next) => {
+    try {
+      const code = String(req.body?.inviteCode || '').trim().toUpperCase();
+      if (!code) return res.status(400).json({ error: 'Invite code is required' });
+      const [[group]] = await database.query(
+        'SELECT id, name, description, invite_code inviteCode, owner_id ownerId FROM study_groups WHERE invite_code=?',
+        [code],
+      );
+      if (!group) return res.status(404).json({ error: 'Invalid invite code' });
+
+      await database.query(
+        'INSERT IGNORE INTO study_group_members (group_id, user_id, share_stats) VALUES (?, ?, TRUE)',
+        [group.id, req.user!.sub],
+      );
+      res.status(201).json(group);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.patch('/api/groups/:id/privacy', requireAuth, async (req, res, next) => {
+    try {
+      const shareStats = Boolean(req.body?.shareStats);
+      const [result] = await database.query(
+        'UPDATE study_group_members SET share_stats=? WHERE group_id=? AND user_id=?',
+        [shareStats, req.params.id, req.user!.sub],
+      );
+      if (!result.affectedRows) return res.status(404).json({ error: 'Group membership not found' });
+      res.json({ shareStats });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.delete('/api/groups/:id/leave', requireAuth, async (req, res, next) => {
+    try {
+      const [[group]] = await database.query('SELECT id, owner_id ownerId FROM study_groups WHERE id=?', [
+        req.params.id,
+      ]);
+      if (!group) return res.status(404).json({ error: 'Group not found' });
+      if (Number(group.ownerId) === req.user!.sub) {
+        await database.query('DELETE FROM study_groups WHERE id=?', [group.id]);
+      } else {
+        await database.query('DELETE FROM study_group_members WHERE group_id=? AND user_id=?', [
+          group.id,
+          req.user!.sub,
+        ]);
+      }
+      res.status(204).end();
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get('/api/groups/:id/leaderboard', requireAuth, async (req, res, next) => {
+    try {
+      const [[member]] = await database.query(
+        'SELECT group_id FROM study_group_members WHERE group_id=? AND user_id=?',
+        [req.params.id, req.user!.sub],
+      );
+      if (!member) return res.status(404).json({ error: 'Group not found' });
+
+      const [rows] = await database.query(
+        `SELECT u.id userId, u.name, m.share_stats shareStats,
+                COALESCE(SUM(CASE WHEN ss.studied_on >= DATE_SUB(CURDATE(), INTERVAL 6 DAY) THEN ss.minutes ELSE 0 END), 0) weekMinutes
+         FROM study_group_members m
+         JOIN users u ON u.id=m.user_id
+         LEFT JOIN study_sessions ss ON ss.user_id=u.id
+         WHERE m.group_id=?
+         GROUP BY u.id, u.name, m.share_stats
+         ORDER BY CASE WHEN m.share_stats THEN weekMinutes ELSE -1 END DESC, u.name ASC`,
+        [req.params.id],
+      );
+
+      res.json(
+        (rows as any[]).map((r) => ({
+          userId: r.userId,
+          name: r.name,
+          shareStats: Boolean(r.shareStats),
+          weekHours: r.shareStats ? Number((Number(r.weekMinutes || 0) / 60).toFixed(1)) : null,
+        })),
+      );
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get('/api/quests', requireAuth, async (req, res, next) => {
+    try {
+      const userId = req.user!.sub;
+      const [[sessionStats]] = await database.query(
+        `SELECT COUNT(*) weekSessions,
+                COALESCE(SUM(minutes), 0) weekMinutes,
+                COUNT(DISTINCT subject_id) distinctSubjects
+         FROM study_sessions
+         WHERE user_id=? AND studied_on >= DATE_SUB(CURDATE(), INTERVAL 6 DAY)`,
+        [userId],
+      );
+      const [[cardStats]] = await database.query(
+        `SELECT COUNT(*) reviewedCards
+         FROM flashcards
+         WHERE user_id=? AND last_reviewed_at >= DATE_SUB(CURDATE(), INTERVAL 6 DAY)`,
+        [userId],
+      );
+      res.json(
+        computeWeeklyQuests({
+          weekSessions: Number(sessionStats?.weekSessions || 0),
+          weekMinutes: Number(sessionStats?.weekMinutes || 0),
+          distinctSubjects: Number(sessionStats?.distinctSubjects || 0),
+          reviewedCards: Number(cardStats?.reviewedCards || 0),
+        }),
+      );
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post('/api/sessions/import', requireAuth, async (req, res, next) => {
+    try {
+      const userId = req.user!.sub;
+      const rows = (req.body as {
+        rows?: { subjectName: string; minutes: number | string; studiedOn: string; category?: string; notes?: string }[];
+      })?.rows;
+      if (!Array.isArray(rows) || !rows.length) {
+        return res.status(400).json({ error: 'rows array is required' });
+      }
+
+      const [existingSubjects] = await database.query('SELECT id, name FROM subjects WHERE user_id=?', [userId]);
+      const subjectMap = new Map<string, number>(
+        (existingSubjects as { id: number; name: string }[]).map((s) => [s.name.toLowerCase(), s.id]),
+      );
+
+      let imported = 0;
+      let skipped = 0;
+
+      for (const row of rows) {
+        const subjectName = String(row.subjectName || '').trim();
+        if (!subjectName) {
+          skipped += 1;
+          continue;
+        }
+        let subjectId = subjectMap.get(subjectName.toLowerCase());
+        if (!subjectId) {
+          const [created] = await database.query(
+            'INSERT INTO subjects (user_id, name, color, target_hours) VALUES (?, ?, ?, ?)',
+            [userId, subjectName.slice(0, 120), '#2563eb', 20],
+          );
+          subjectId = created.insertId;
+          subjectMap.set(subjectName.toLowerCase(), subjectId!);
+        }
+
+        const check = validateSession({ subjectId, minutes: row.minutes, studiedOn: row.studiedOn });
+        if (!check.valid) {
+          skipped += 1;
+          continue;
+        }
+        const category = ['Lecture', 'Practice', 'Revision', 'Project', 'Reading'].includes(String(row.category || ''))
+          ? row.category
+          : 'Practice';
+        await database.query(
+          'INSERT INTO study_sessions (user_id, subject_id, topic_id, minutes, category, notes, studied_on) VALUES (?, ?, NULL, ?, ?, ?, ?)',
+          [userId, subjectId, Number(row.minutes), category, String(row.notes || '').slice(0, 500), row.studiedOn],
+        );
+        imported += 1;
+      }
+
+      res.status(201).json({ imported, skipped });
     } catch (error) {
       next(error);
     }
