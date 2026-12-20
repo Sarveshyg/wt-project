@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ChevronLeft, ChevronRight, History, Pencil, Search, Star, Trash2, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, CopyPlus, History, Pencil, Search, Star, Trash2, X } from 'lucide-react';
 import { request } from '../api/client.ts';
 import type { PaginatedSessions, StudySession, SubjectWithTopics } from '../types.ts';
 import { ConfirmModal } from '../components/ConfirmModal.tsx';
@@ -27,6 +27,8 @@ export function HistoryPage() {
   const [q, setQ] = useState('');
   const [subjectId, setSubjectId] = useState('');
   const [category, setCategory] = useState('');
+  const [minFocus, setMinFocus] = useState('');
+  const [sort, setSort] = useState<'date_desc' | 'date_asc' | 'minutes_desc'>('date_desc');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [page, setPage] = useState(1);
@@ -38,10 +40,11 @@ export function HistoryPage() {
   async function load() {
     try {
       setError('');
-      const params = new URLSearchParams({ page: String(page), limit: '12' });
+      const params = new URLSearchParams({ page: String(page), limit: '12', sort });
       if (q.trim()) params.set('q', q.trim());
       if (subjectId) params.set('subjectId', subjectId);
       if (category) params.set('category', category);
+      if (minFocus) params.set('minFocus', minFocus);
       if (from) params.set('from', from);
       if (to) params.set('to', to);
 
@@ -60,7 +63,28 @@ export function HistoryPage() {
 
   useEffect(() => {
     load();
-  }, [page, q, subjectId, category, from, to]);
+  }, [page, q, subjectId, category, minFocus, sort, from, to]);
+
+  async function logAgain(item: StudySession) {
+    try {
+      await request('/sessions', {
+        method: 'POST',
+        body: JSON.stringify({
+          subjectId: item.subject_id,
+          topicId: item.topic_id,
+          minutes: item.minutes,
+          category: item.category || 'Practice',
+          focusRating: item.focus_rating || 4,
+          studiedOn: new Date().toISOString().slice(0, 10),
+          notes: item.notes || '',
+        }),
+      });
+      showToast(`Logged ${item.minutes}m for ${item.subject} today`, 'success');
+      load();
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : 'Unable to duplicate session', 'error');
+    }
+  }
 
   async function confirmDelete() {
     if (!deletingSession) return;
@@ -154,6 +178,40 @@ export function HistoryPage() {
               <option value="Revision">Revision</option>
               <option value="Project">Project</option>
               <option value="Reading">Reading</option>
+            </select>
+          </div>
+
+          <div className="field">
+            <label htmlFor="history-focus">Min focus</label>
+            <select
+              id="history-focus"
+              className="select"
+              value={minFocus}
+              onChange={(e) => {
+                setMinFocus(e.target.value);
+                setPage(1);
+              }}
+            >
+              <option value="">Any focus</option>
+              <option value="4">4+ stars</option>
+              <option value="5">5 stars only</option>
+            </select>
+          </div>
+
+          <div className="field">
+            <label htmlFor="history-sort">Sort by</label>
+            <select
+              id="history-sort"
+              className="select"
+              value={sort}
+              onChange={(e) => {
+                setSort(e.target.value as typeof sort);
+                setPage(1);
+              }}
+            >
+              <option value="date_desc">Newest first</option>
+              <option value="date_asc">Oldest first</option>
+              <option value="minutes_desc">Longest duration</option>
             </select>
           </div>
 
@@ -253,6 +311,15 @@ export function HistoryPage() {
                   <td className="tabular-nums">{item.minutes} min</td>
                   <td>{item.notes || '—'}</td>
                   <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      onClick={() => logAgain(item)}
+                      title="Log again today"
+                      aria-label="Log again today"
+                    >
+                      <CopyPlus size={15} color="var(--primary)" />
+                    </Button>
                     <Button
                       variant="ghost"
                       size="icon"
