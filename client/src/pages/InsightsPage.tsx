@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Award, BarChart3, Download, Flame, Lightbulb, Lock, Printer, Star, Target, Trophy } from 'lucide-react';
+import { Award, BarChart3, CheckCircle2, Download, Flame, Lightbulb, Lock, Printer, Star, Target, TrendingUp, Trophy } from 'lucide-react';
 import { downloadFile, request } from '../api/client.ts';
-import type { AchievementsReport, AnalyticsRange, AnalyticsReport, DailySeriesPoint } from '../types.ts';
+import type { AchievementsReport, AnalyticsRange, AnalyticsReport, DailySeriesPoint, WeeklyQuestsReport } from '../types.ts';
 import { Badge } from '../components/ui/Badge.tsx';
 import { Button } from '../components/ui/Button.tsx';
 import { Card } from '../components/ui/Card.tsx';
@@ -97,6 +97,7 @@ export function InsightsPage() {
     subjectBreakdown: [],
   });
   const [achievements, setAchievements] = useState<AchievementsReport | null>(null);
+  const [quests, setQuests] = useState<WeeklyQuestsReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -106,10 +107,12 @@ export function InsightsPage() {
     Promise.all([
       request<AnalyticsReport>(`/analytics/summary?range=${range}`),
       request<AchievementsReport>('/achievements'),
+      request<WeeklyQuestsReport>('/quests'),
     ])
-      .then(([data, ach]) => {
+      .then(([data, ach, questData]) => {
         setReport(data);
         setAchievements(ach);
+        setQuests(questData);
       })
       .catch((e) => setError(e instanceof Error ? e.message : 'Unable to load analytics'))
       .finally(() => setLoading(false));
@@ -489,6 +492,85 @@ export function InsightsPage() {
             ))}
           </div>
         </Card>
+      )}
+
+      {(quests || report.weekComparison) && (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 20, marginTop: 20 }}>
+          {report.weekComparison && (
+            <Card padded>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 14 }}>
+                <TrendingUp size={18} color="var(--primary)" />
+                <h2 style={{ fontSize: 18 }}>Week-over-Week Digest</h2>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
+                <div style={{ padding: 12, borderRadius: 'var(--radius-sm)', background: 'var(--bg-app)' }}>
+                  <small style={{ color: 'var(--text-muted)', display: 'block', fontSize: 11.5 }}>This week</small>
+                  <strong className="tabular-nums" style={{ fontSize: 18 }}>
+                    {(report.weekComparison.thisWeekMinutes / 60).toFixed(1)}h
+                  </strong>
+                </div>
+                <div style={{ padding: 12, borderRadius: 'var(--radius-sm)', background: 'var(--bg-app)' }}>
+                  <small style={{ color: 'var(--text-muted)', display: 'block', fontSize: 11.5 }}>Last week</small>
+                  <strong className="tabular-nums" style={{ fontSize: 18 }}>
+                    {(report.weekComparison.lastWeekMinutes / 60).toFixed(1)}h
+                  </strong>
+                </div>
+                <div style={{ padding: 12, borderRadius: 'var(--radius-sm)', background: 'var(--bg-app)' }}>
+                  <small style={{ color: 'var(--text-muted)', display: 'block', fontSize: 11.5 }}>Change</small>
+                  <strong
+                    className="tabular-nums"
+                    style={{
+                      fontSize: 18,
+                      color: report.weekComparison.deltaMinutes >= 0 ? 'var(--success)' : 'var(--danger)',
+                    }}
+                  >
+                    {report.weekComparison.deltaMinutes >= 0 ? '+' : ''}
+                    {(report.weekComparison.deltaMinutes / 60).toFixed(1)}h
+                  </strong>
+                </div>
+              </div>
+            </Card>
+          )}
+
+          {quests && (
+            <Card padded>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+                <div>
+                  <span className="eyebrow">Weekly Quests</span>
+                  <h2 style={{ fontSize: 18, marginTop: 2 }}>Active Challenges</h2>
+                </div>
+                <Badge tone="primary">+{quests.bonusXp} Bonus XP</Badge>
+              </div>
+              <div style={{ display: 'grid', gap: 10 }}>
+                {quests.quests.map((quest) => (
+                  <div
+                    key={quest.id}
+                    style={{
+                      padding: '10px 12px',
+                      borderRadius: 'var(--radius-sm)',
+                      background: quest.completed ? 'var(--success-soft)' : 'var(--bg-app)',
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: 10,
+                    }}
+                  >
+                    <div>
+                      <b style={{ fontSize: 13.5, display: 'flex', alignItems: 'center', gap: 6 }}>
+                        {quest.completed && <CheckCircle2 size={14} color="var(--success)" />}
+                        {quest.title}
+                      </b>
+                      <small style={{ color: 'var(--text-secondary)', fontSize: 12 }}>{quest.description}</small>
+                    </div>
+                    <Badge tone={quest.completed ? 'success' : 'neutral'}>
+                      {quest.current}/{quest.target} · +{quest.xpReward}XP
+                    </Badge>
+                  </div>
+                ))}
+              </div>
+            </Card>
+          )}
+        </div>
       )}
     </>
   );
