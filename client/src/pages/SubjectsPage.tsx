@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { BookOpen, FolderKanban, Layers, Pencil, PlayCircle, Plus, Search, Trash2 } from 'lucide-react';
+import { Archive, ArchiveRestore, BookOpen, FolderKanban, Layers, Pencil, PlayCircle, Plus, Search, Sparkles, Trash2 } from 'lucide-react';
 import { request } from '../api/client.ts';
-import type { SubjectWithTopics, Topic } from '../types.ts';
+import type { DueFlashcard, SubjectWithTopics, Topic } from '../types.ts';
 import { ConfirmModal } from '../components/ConfirmModal.tsx';
+import { DueReviewModal } from '../components/DueReviewModal.tsx';
 import { FlashcardsModal } from '../components/FlashcardsModal.tsx';
 import { SubjectModal } from '../components/SubjectModal.tsx';
 import { SubjectWorkspaceModal } from '../components/SubjectWorkspaceModal.tsx';
@@ -40,12 +41,19 @@ export function SubjectsPage({ onLogSessionForSubject }: SubjectsPageProps) {
   const [editingTopic, setEditingTopic] = useState<{ id: number; name: string } | null>(null);
   const [flashcardTopic, setFlashcardTopic] = useState<Topic | null>(null);
   const [workspaceSubject, setWorkspaceSubject] = useState<SubjectWithTopics | null>(null);
+  const [showArchived, setShowArchived] = useState(false);
+  const [dueCount, setDueCount] = useState(0);
+  const [dueModalOpen, setDueModalOpen] = useState(false);
 
   async function load() {
     try {
       setError('');
-      const data = await request<SubjectWithTopics[]>('/subjects');
+      const [data, dueCards] = await Promise.all([
+        request<SubjectWithTopics[]>('/subjects'),
+        request<DueFlashcard[]>('/flashcards/due'),
+      ]);
       setSubjects(data);
+      setDueCount(dueCards.length);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Unable to load subjects');
     } finally {
@@ -61,9 +69,10 @@ export function SubjectsPage({ onLogSessionForSubject }: SubjectsPageProps) {
     const q = query.trim().toLowerCase();
     const list = subjects.filter(
       (subject) =>
-        !q ||
-        subject.name.toLowerCase().includes(q) ||
-        subject.topics.some((topic) => topic.name.toLowerCase().includes(q)),
+        (showArchived || !subject.isArchived) &&
+        (!q ||
+          subject.name.toLowerCase().includes(q) ||
+          subject.topics.some((topic) => topic.name.toLowerCase().includes(q))),
     );
     if (sortBy === 'name') return [...list].sort((a, b) => a.name.localeCompare(b.name));
     if (sortBy === 'mastery') return [...list].sort((a, b) => b.mastery - a.mastery);
@@ -72,7 +81,20 @@ export function SubjectsPage({ onLogSessionForSubject }: SubjectsPageProps) {
       return [...list].sort((a, b) => pct(b) - pct(a));
     }
     return list;
-  }, [subjects, query, sortBy]);
+  }, [subjects, query, sortBy, showArchived]);
+
+  async function toggleArchiveSubject(subject: SubjectWithTopics) {
+    try {
+      await request(`/subjects/${subject.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ archived: !subject.isArchived }),
+      });
+      showToast(subject.isArchived ? `Restored "${subject.name}"` : `Archived "${subject.name}"`, 'success');
+      load();
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : 'Unable to update subject archive state', 'error');
+    }
+  }
 
   const totalTopics = subjects.reduce((sum, s) => sum + s.topics.length, 0);
   const avgMastery = subjects.length
@@ -169,15 +191,23 @@ export function SubjectsPage({ onLogSessionForSubject }: SubjectsPageProps) {
           <h1>My subjects</h1>
           <p>Organize your subjects, manage syllabus topics, and track mastery levels.</p>
         </div>
-        <Button
-          onClick={() => {
-            setEditingSubject(null);
-            setModalOpen(true);
-          }}
-        >
-          <Plus size={16} />
-          Add subject
-        </Button>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          {dueCount > 0 && (
+            <Button variant="secondary" onClick={() => setDueModalOpen(true)}>
+              <Sparkles size={15} color="var(--primary)" />
+              Review Due ({dueCount})
+            </Button>
+          )}
+          <Button
+            onClick={() => {
+              setEditingSubject(null);
+              setModalOpen(true);
+            }}
+          >
+            <Plus size={16} />
+            Add subject
+          </Button>
+        </div>
       </header>
 
       {error && <div className="alert alert-danger">{error}</div>}
@@ -233,6 +263,14 @@ export function SubjectsPage({ onLogSessionForSubject }: SubjectsPageProps) {
           <option value="mastery">Sort: Highest mastery</option>
           <option value="progress">Sort: Goal completion</option>
         </select>
+        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, color: 'var(--text-secondary)', cursor: 'pointer' }}>
+          <input
+            type="checkbox"
+            checked={showArchived}
+            onChange={(e) => setShowArchived(e.target.checked)}
+          />
+          Show archived
+        </label>
       </div>
 
       {loading ? (
@@ -293,6 +331,7 @@ export function SubjectsPage({ onLogSessionForSubject }: SubjectsPageProps) {
                     <span className="subject-dot" style={{ background: subject.color, width: 12, height: 12 }} />
                     <h2 style={{ fontSize: 18 }}>{subject.name}</h2>
                     <Badge tone={masteryTone(subject.mastery)}>{subject.mastery}% mastery</Badge>
+                    {subject.isArchived && <Badge tone="neutral">Archived</Badge>}
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                     <Button variant="secondary" size="sm" onClick={() => setWorkspaceSubject(subject)}>
@@ -302,6 +341,15 @@ export function SubjectsPage({ onLogSessionForSubject }: SubjectsPageProps) {
                     <Button variant="secondary" size="sm" onClick={() => onLogSessionForSubject(subject.id)}>
                       <PlayCircle size={14} />
                       Log session
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      onClick={() => toggleArchiveSubject(subject)}
+                      title={subject.isArchived ? 'Restore subject' : 'Archive subject'}
+                      aria-label={subject.isArchived ? `Restore ${subject.name}` : `Archive ${subject.name}`}
+                    >
+                      {subject.isArchived ? <ArchiveRestore size={15} /> : <Archive size={15} />}
                     </Button>
                     <Button
                       variant="ghost"
@@ -476,6 +524,12 @@ export function SubjectsPage({ onLogSessionForSubject }: SubjectsPageProps) {
         open={Boolean(workspaceSubject)}
         subject={workspaceSubject}
         onClose={() => setWorkspaceSubject(null)}
+      />
+
+      <DueReviewModal
+        open={dueModalOpen}
+        onClose={() => setDueModalOpen(false)}
+        onCompleted={load}
       />
     </>
   );
