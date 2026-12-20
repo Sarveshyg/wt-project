@@ -31,6 +31,8 @@ export function SettingsPage({ user, onUserUpdated, themePreference, onThemeChan
 
   const [restoring, setRestoring] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const csvInputRef = useRef<HTMLInputElement | null>(null);
+  const [importingCsv, setImportingCsv] = useState(false);
 
   async function saveProfile(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -139,6 +141,36 @@ export function SettingsPage({ user, onUserUpdated, themePreference, onThemeChan
     } finally {
       setRestoring(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  }
+
+  async function handleCsvImport(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    setImportingCsv(true);
+    try {
+      const text = await file.text();
+      const lines = text
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter(Boolean);
+      const dataLines = lines[0]?.toLowerCase().includes('subject') ? lines.slice(1) : lines;
+      const rows = dataLines.map((line) => {
+        const [subjectName = '', minutes = '', studiedOn = '', category = 'Practice', notes = ''] = line
+          .split(',')
+          .map((c) => c.trim().replace(/^"|"$/g, ''));
+        return { subjectName, minutes: Number(minutes), studiedOn, category, notes };
+      });
+      const res = await request<{ imported: number; skipped: number }>('/sessions/import', {
+        method: 'POST',
+        body: JSON.stringify({ rows }),
+      });
+      showToast(`Imported ${res.imported} sessions (${res.skipped} skipped)`, 'success');
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : 'Unable to import CSV', 'error');
+    } finally {
+      setImportingCsv(false);
+      if (csvInputRef.current) csvInputRef.current.value = '';
     }
   }
 
@@ -332,7 +364,25 @@ export function SettingsPage({ user, onUserUpdated, themePreference, onThemeChan
               onChange={handleRestoreFile}
               style={{ display: 'none' }}
             />
+            <Button
+              variant="secondary"
+              disabled={importingCsv}
+              onClick={() => csvInputRef.current?.click()}
+            >
+              <Upload size={15} />
+              {importingCsv ? 'Importing...' : 'Import Sessions CSV'}
+            </Button>
+            <input
+              ref={csvInputRef}
+              type="file"
+              accept="text/csv,.csv"
+              onChange={handleCsvImport}
+              style={{ display: 'none' }}
+            />
           </div>
+          <small style={{ display: 'block', color: 'var(--text-muted)', marginTop: 10, fontSize: 11.5 }}>
+            CSV columns: Subject, Minutes, Date (YYYY-MM-DD), Category (optional), Notes (optional)
+          </small>
         </Card>
         <Card padded>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
