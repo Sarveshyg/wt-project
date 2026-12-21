@@ -13,8 +13,12 @@ An end-to-end full-stack **TypeScript** (React + Express + MySQL) application fo
 - **Weekly Study Planner & Daily Goals**: 7-day study block scheduler with Planned vs. Actual tracking and customizable daily study targets
 - **Flashcards & Active Recall**: Per-topic Q&A flashcard decks with flip-card self-assessment that updates topic mastery
 - **Subject Workspace & Backups**: Syllabus milestones with due dates, categorized resource links, and full JSON account backup/restore
-- **Gamification**: XP, learner levels, and 6 achievement badges
-- **Power-User UX**: Light/Dark/System theme switcher, Command Palette (`Ctrl+K` / `Cmd+K`), keyboard shortcuts (`?`), and browser timer notifications
+- **Gamification**: XP, learner levels, 6 achievement badges, and weekly quests with bonus XP
+- **Exam Readiness & Archiving**: Exam countdowns with readiness scores and semester subject archiving
+- **Markdown Study Notes**: Subject/topic-linked notebook with search, pinning, and Markdown preview
+- **Spaced Repetition (SM-2)**: Automated flashcard scheduling and a cross-subject "Due Today" review queue
+- **Study Groups**: Invite-code cohorts with opt-in weekly leaderboards
+- **Power-User UX**: Light/Dark/System theme switcher, Command Palette (`Ctrl+K` / `Cmd+K`), keyboard shortcuts (`?`), CSV session import, and browser timer notifications
 
 ## Prerequisites
 
@@ -126,6 +130,12 @@ All routes except health, registration, and login require `Authorization: Bearer
 | GET / POST / PATCH / DELETE | `/api/subjects/:id/details`, `/milestones`, `/resources` | Manage subject milestones and resource links |
 | GET / POST | `/api/account/backup`, `/api/account/restore` | Export or import workspace JSON backup |
 | GET | `/api/achievements` | Get learner XP, level, and achievement badges |
+| GET | `/api/quests` | Get weekly quests and bonus XP |
+| GET / POST / DELETE | `/api/exams` | Manage exams and readiness scores |
+| GET / POST / PATCH / DELETE | `/api/notes` | Manage Markdown study notes |
+| GET / POST | `/api/flashcards/due`, `/api/flashcards/:id/rate` | Spaced-repetition due queue & SM-2 rating |
+| GET / POST / PATCH / DELETE | `/api/groups`, `/join`, `/:id/privacy`, `/:id/leaderboard` | Manage study groups and leaderboards |
+| POST | `/api/sessions/import` | Bulk-import study sessions from CSV rows |
 
 ## Postman API testing
 
