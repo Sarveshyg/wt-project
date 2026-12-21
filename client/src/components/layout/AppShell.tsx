@@ -3,6 +3,7 @@ import {
   BookOpen,
   CalendarDays,
   Command,
+  FileText,
   History,
   LayoutDashboard,
   LineChart,
@@ -11,6 +12,7 @@ import {
   Moon,
   Settings,
   Sun,
+  Users,
   X,
 } from 'lucide-react';
 import type { AppView, User } from '../../types.ts';
@@ -31,6 +33,8 @@ const NAV_ITEMS: { id: AppView; label: string; icon: typeof LayoutDashboard }[] 
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
   { id: 'planner', label: 'Planner', icon: CalendarDays },
   { id: 'subjects', label: 'My subjects', icon: BookOpen },
+  { id: 'notes', label: 'Study notes', icon: FileText },
+  { id: 'groups', label: 'Study groups', icon: Users },
   { id: 'history', label: 'Study history', icon: History },
   { id: 'insights', label: 'Insights', icon: LineChart },
   { id: 'settings', label: 'Settings', icon: Settings },

@@ -10,6 +10,8 @@ import { AuthPage } from './pages/AuthPage.tsx';
 import { OverviewPage } from './pages/OverviewPage.tsx';
 import { PlannerPage } from './pages/PlannerPage.tsx';
 import { SubjectsPage } from './pages/SubjectsPage.tsx';
+import { NotesPage } from './pages/NotesPage.tsx';
+import { GroupsPage } from './pages/GroupsPage.tsx';
 import { HistoryPage } from './pages/HistoryPage.tsx';
 import { InsightsPage } from './pages/InsightsPage.tsx';
 import { SettingsPage } from './pages/SettingsPage.tsx';
@@ -119,6 +121,8 @@ function AppContent() {
             }}
           />
         )}
+        {view === 'notes' && <NotesPage />}
+        {view === 'groups' && <GroupsPage />}
         {view === 'history' && <HistoryPage />}
         {view === 'insights' && <InsightsPage />}
         {view === 'settings' && (

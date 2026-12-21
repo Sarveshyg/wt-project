@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   BookOpen,
   CalendarDays,
+  FileText,
   History,
   Keyboard,
   LayoutDashboard,
@@ -10,6 +11,7 @@ import {
   Moon,
   Search,
   Settings,
+  Users,
 } from 'lucide-react';
 import type { AppView } from '../types.ts';
 import { Modal } from './ui/Modal.tsx';
@@ -50,6 +52,8 @@ export function CommandPalette({
       { id: 'overview', label: 'Go to Overview', hint: 'Dashboard', icon: LayoutDashboard, action: () => onNavigate('overview') },
       { id: 'planner', label: 'Go to Weekly Planner', hint: 'Schedule', icon: CalendarDays, action: () => onNavigate('planner') },
       { id: 'subjects', label: 'Go to My Subjects', hint: 'Curriculum', icon: BookOpen, action: () => onNavigate('subjects') },
+      { id: 'notes', label: 'Go to Study Notes', hint: 'Notebook', icon: FileText, action: () => onNavigate('notes') },
+      { id: 'groups', label: 'Go to Study Groups', hint: 'Cohorts', icon: Users, action: () => onNavigate('groups') },
       { id: 'history', label: 'Go to Study History', hint: 'Sessions', icon: History, action: () => onNavigate('history') },
       { id: 'insights', label: 'Go to Insights', hint: 'Analytics', icon: LineChart, action: () => onNavigate('insights') },
       { id: 'settings', label: 'Go to Settings', hint: 'Account', icon: Settings, action: () => onNavigate('settings') },
